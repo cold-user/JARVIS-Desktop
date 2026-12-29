@@ -1,4 +1,4 @@
-# JARVIS Desktop Beta 3
+# JARVIS Desktop 3
 
 ## Download for Windows
 
