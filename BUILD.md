@@ -9,7 +9,7 @@ Install a matching edition and copy its contents into a new folder for the licen
 
 The seven ignored tests are opt-in. Set NATIVE_DATA to the extracted Data folder, TEST_FACE to a single front-facing sample portrait and FIXTURES to the directory of hand images and recorded landmark sequences named in src/landmarks.rs and src/hands.rs. These third-party fixtures are separate. The two live tests briefly open the default microphone and camera. Exit any running instance first.
 
-    cargo test --release --locked -- --ignored --test-threads=1
+    cargo test --release --locked -- --ignored --skip published_release_update --test-threads=1
 
 The application code is Rust with GLSL shaders. Speech uses Windows SAPI and WinMM. Media Foundation supplies camera frames. Native MediaPipe supplies landmarks. The Rust face encoder hosts Windows ML in a separate process during verification. Keep the matching DLL and model versions.
 
@@ -19,3 +19,4 @@ Set Data/update-repo.txt to your public GitHub owner/repository. Release tags
 must use vMAJOR.MINOR.PATCH-beta.NUMBER. Upload each installer and list its
 SHA-256 in SHA256SUMS.txt using two spaces between the hash and filename.
 
+To test the published update channel, set JARVIS_TEST_REPO to cold-user/JARVIS-Desktop and run cargo test --release --locked published_release_update -- --ignored. This downloads and verifies all three installers without launching them.
