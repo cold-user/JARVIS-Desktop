@@ -183,7 +183,12 @@ fn install_cuda() -> Result<()> {
     let _ = fs::remove_file(archive);
     Ok(())
 }
-pub fn configure(tier: Tier, cuda: bool, report: impl Fn(String)) -> Result<String> {
+pub fn configure(
+    tier: Tier,
+    cuda: bool,
+    allow_downloads: bool,
+    report: impl Fn(String),
+) -> Result<String> {
     let root = cache();
     fs::create_dir_all(&root)?;
     // The setup screen can be reopened while an earlier job is working.
@@ -193,14 +198,14 @@ pub fn configure(tier: Tier, cuda: bool, report: impl Fn(String)) -> Result<Stri
         .map_err(|_| "Model setup is already running")?;
     let assets = crate::folder().join("AI");
     let path = tier.path(&assets);
-    if let Some((url, hash, bytes)) = tier.remote() {
+    if allow_downloads && let Some((url, hash, bytes)) = tier.remote() {
         report(format!("Downloading or verifying {}…", tier.label()));
         get(url, hash, bytes, &path)?;
     }
     if !path.is_file() {
         return Err("Model is missing".into());
     }
-    let options: &[Engine] = if cuda {
+    let options: &[Engine] = if cuda && (allow_downloads || cuda_runtime().is_some()) {
         report("Downloading or checking CUDA acceleration…".into());
         if let Err(error) = install_cuda() {
             report(format!("CUDA unavailable. Testing CPU instead. {error}"));

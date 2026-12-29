@@ -14,7 +14,7 @@ fn setting(name: &str) -> std::path::PathBuf {
 }
 impl Tour {
     pub fn needed() -> bool {
-        !setting("quick-setup-v2").is_file()
+        !setting("quick-setup-v3").is_file()
     }
     pub fn new() -> Self {
         Self {
@@ -24,7 +24,7 @@ impl Tour {
                 .is_ok_and(|s| s.trim() == "on"),
             error: false,
             models: ModelChoice::default(),
-            profile: setting("quick-setup-v2"),
+            profile: setting("quick-setup-v3"),
         }
     }
     fn save(&self) -> std::io::Result<()> {
@@ -212,7 +212,7 @@ fn setup_clicks_on_small_display() {
         updates: false,
         error: false,
         models: ModelChoice::default(),
-        profile: temp.join("quick-setup-v2"),
+        profile: temp.join("quick-setup-v3"),
     };
     let ctx = egui::Context::default();
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(854., 480.));
@@ -270,6 +270,7 @@ fn setup_clicks_on_small_display() {
 struct ModelChoice {
     tier: crate::model_setup::Tier,
     cuda: bool,
+    auto_started: bool,
     job: Option<std::sync::mpsc::Receiver<(String, bool)>>,
     message: String,
 }
@@ -282,14 +283,41 @@ impl Default for ModelChoice {
                     .join("System32/nvidia-smi.exe")
                     .is_file()
             }),
+            auto_started: false,
             job: None,
             message: String::new(),
         }
     }
 }
 impl ModelChoice {
+    fn start(&mut self, tier: crate::model_setup::Tier, cuda: bool, allow_downloads: bool) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.message = if allow_downloads {
+            "Starting model setup…"
+        } else {
+            "Benchmarking your PC…"
+        }
+        .into();
+        self.job = Some(rx);
+        std::thread::spawn(move || {
+            let result = crate::model_setup::configure(tier, cuda, allow_downloads, |step| {
+                let _ = tx.send((step, false));
+            });
+            let message = match result {
+                Ok(line) => format!("Ready · {line}"),
+                Err(error) => format!("Model check failed. {error}"),
+            };
+            let _ = tx.send((message, true));
+        });
+    }
     fn show(&mut self, ui: &mut egui::Ui) {
         use crate::model_setup::{self, Tier};
+        if !self.auto_started {
+            self.auto_started = true;
+            let (active, _) = model_setup::active();
+            self.tier = active;
+            self.start(active, model_setup::cuda_runtime().is_some(), false);
+        }
         if let Some(rx) = &self.job {
             loop {
                 match rx.try_recv() {
@@ -328,21 +356,8 @@ impl ModelChoice {
                 &mut self.cuda,
                 "Test NVIDIA acceleration, draft decoding and TurboQuant (+837 MB)",
             );
-            if ui.button("Set up and benchmark model").clicked() {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let (tier, cuda) = (self.tier, self.cuda);
-                self.message = "Starting model setup…".into();
-                self.job = Some(rx);
-                std::thread::spawn(move || {
-                    let result = model_setup::configure(tier, cuda, |step| {
-                        let _ = tx.send((step, false));
-                    });
-                    let message = match result {
-                        Ok(line) => format!("Ready · {line}"),
-                        Err(e) => format!("Setup failed. {e}"),
-                    };
-                    let _ = tx.send((message, true));
-                });
+            if ui.button("Set up selected model").clicked() {
+                self.start(self.tier, self.cuda, true);
             }
         });
         if busy {
