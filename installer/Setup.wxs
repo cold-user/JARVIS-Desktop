@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="JARVIS Desktop Beta" Manufacturer="Snowfall Studios" Language="1033"
-           Version="0.1.5" UpgradeCode="{C38831CF-5E74-4BB9-B8FD-04A129C632D8}">
+           Version="0.1.6" UpgradeCode="{C38831CF-5E74-4BB9-B8FD-04A129C632D8}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" />
     <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="no"
                   DowngradeErrorMessage="A newer version of JARVIS Desktop is installed." />
@@ -66,7 +66,7 @@
             <RadioButton Value="own" X="0" Y="52" Width="336" Height="18" Text="Use my own local AI"/>
           </RadioButtonGroup>
         </Control>
-        <Control Id="BundledHint" Type="Text" X="33" Y="102" Width="325" Height="25" Text="Includes Qwen3 0.6B for offline chat. No account or extra download needed."/>
+        <Control Id="BundledHint" Type="Text" X="33" Y="102" Width="325" Height="25" Text="Includes Lite for offline chat. Quick Setup lets you download and test Standard or Pro."/>
         <Control Id="OwnHint" Type="Text" X="33" Y="154" Width="325" Height="32" Text="Skip the bundled AI. Use a local OpenAI-compatible server such as LM Studio on 127.0.0.1 port 1234."/>
         <Control Id="Foot" Type="Text" X="20" Y="199" Width="340" Height="17" Text="Setup installs JARVIS for your Windows account only."/>
         <Control Id="Bar" Type="Line" X="0" Y="221" Width="380" Height="1"/>

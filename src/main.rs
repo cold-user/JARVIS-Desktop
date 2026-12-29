@@ -50,6 +50,7 @@ fn folder() -> std::path::PathBuf {
         .join("Data")
 }
 mod local_ai;
+mod model_setup;
 mod walkthrough;
 fn profile(gib: u64, cpus: usize) -> &'static str {
     if gib >= 30 && cpus >= 12 {

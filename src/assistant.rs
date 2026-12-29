@@ -175,7 +175,12 @@ fn clock(date: bool) -> String {
         format!("It is {:02}:{:02}.", t[4], t[5])
     }
 }
-fn request(port: u16, path: &str, body: Option<Value>) -> Option<Value> {
+pub(crate) fn request(
+    port: u16,
+    path: &str,
+    body: Option<Value>,
+    token: Option<&str>,
+) -> Option<Value> {
     let mut stream = TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
         Duration::from_secs(2),
@@ -189,7 +194,10 @@ fn request(port: u16, path: &str, body: Option<Value>) -> Option<Value> {
         .ok()?;
     let verb = if body.is_some() { "POST" } else { "GET" };
     let data = body.map(|b| b.to_string()).unwrap_or_default();
-    write!(stream,"{verb} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{data}",data.len()).ok()?;
+    let authorization = token
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
+    write!(stream,"{verb} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n{authorization}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{data}",data.len()).ok()?;
     let mut result = String::new();
     stream.take(2_000_000).read_to_string(&mut result).ok()?;
     let (header, json) = result.split_once("\r\n\r\n")?;
@@ -199,7 +207,7 @@ fn request(port: u16, path: &str, body: Option<Value>) -> Option<Value> {
     serde_json::from_str(json).ok()
 }
 fn local_chat(port: u16, text: &str, mut history: Vec<Value>) -> Option<String> {
-    let model = request(port, "/v1/models", None)?["data"][0]["id"]
+    let model = request(port, "/v1/models", None, None)?["data"][0]["id"]
         .as_str()?
         .to_owned();
     history.insert(0,json!({"role":"system","content":"You are JARVIS Desktop Beta. Reply concisely in English. You have no tools and cannot perform actions or change settings."}));
@@ -215,6 +223,7 @@ fn local_chat(port: u16, text: &str, mut history: Vec<Value>) -> Option<String> 
         Some(
             json!({"model":model,"messages":history,"max_tokens":limit,"temperature":0.2,"stream":false}),
         ),
+        None,
     )?;
     Some(
         answer["choices"][0]["message"]["content"]
@@ -278,7 +287,7 @@ impl Assistant {
                     let history=this.history.lock().unwrap().clone();
                     local_chat(1234,&text,history).unwrap_or_else(||"Start your local AI server on 127.0.0.1 port 1234 and load a model.".into())
                 }
-                _=>{this.emit("notice","Generating locally with Qwen3 0.6B");let history=this.history.lock().unwrap().clone();crate::local_ai::run(&crate::folder().join("AI"),&text,&history,&this.serial,id).unwrap_or_else(||"Local AI unavailable. Run System Check from Start.".into())}
+                _=>{this.emit("notice",format!("Generating locally · {}", crate::model_setup::active_label()));let history=this.history.lock().unwrap().clone();crate::local_ai::run(&crate::folder().join("AI"),&text,&history,&this.serial,id).unwrap_or_else(||"Local AI unavailable. Run System Check from Start.".into())}
             };
             let mut messages = this.history.lock().unwrap();
             if this.serial.load(Ordering::SeqCst) == id {

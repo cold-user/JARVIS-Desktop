@@ -23,6 +23,9 @@ Sherpa-ONNX v1.13.8 binary and corresponding source: https://github.com/k2-fsa/s
 ONNX Runtime license and eSpeak NG GPL-3.0 license are packaged in Data/Voice.
 eSpeak NG source: https://github.com/espeak-ng/espeak-ng
 
-Corresponding pinned phonemizer source used by sherpa-onnx v1.13.8:
-https://github.com/csukuangfj/espeak-ng/archive/ed530aa113046142eb5115cf2fc9157854d0ffe1.zip
-https://github.com/csukuangfj/piper-phonemize/archive/f3ff95afc03640bc1399e113e83361192a2fafb4.zip
+Optional model downloads
+Qwen3 4B and 8B GGUF models are downloaded from the original Qwen repositories under Apache-2.0.
+https://huggingface.co/Qwen/Qwen3-4B-GGUF
+https://huggingface.co/Qwen/Qwen3-8B-GGUF
+Optional CUDA acceleration uses TheTom's llama.cpp TurboQuant+ build tqp-v0.4.0, downloaded from its release.
+https://github.com/TheTom/llama-cpp-turboquant/releases/tag/tqp-v0.4.0

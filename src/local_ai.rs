@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MODEL: &str = "Qwen3-0.6B-Q8_0.gguf";
+use crate::model_setup::{self, Engine, Tier};
 
 pub fn own() -> bool {
     std::fs::read_to_string(crate::folder().join("chat.txt")).is_ok_and(|s| s.trim() == "on")
@@ -68,6 +68,24 @@ pub fn run(
     serial: &AtomicU64,
     id: u64,
 ) -> Option<String> {
+    let (tier, engine) = model_setup::active();
+    run_variant(root, tier, engine, text, history, serial, id).or_else(|| {
+        if matches!(engine, Engine::Cpu) {
+            None
+        } else {
+            run_variant(root, tier, Engine::Cpu, text, history, serial, id)
+        }
+    })
+}
+pub fn run_variant(
+    root: &Path,
+    tier: Tier,
+    engine: Engine,
+    text: &str,
+    history: &[Value],
+    serial: &AtomicU64,
+    id: u64,
+) -> Option<String> {
     if serial.load(Ordering::SeqCst) != id {
         return None;
     }
@@ -76,13 +94,47 @@ pub fn run(
         "Pro" => ("6", "320"),
         _ => ("4", "224"),
     };
-    let mut child=Command::new(root.join("llama-completion.exe"))
-        .current_dir(root).creation_flags(0x08000000)
-        .env_clear().env("SystemRoot",std::env::var_os("SystemRoot")?)
-        .args(["-m",MODEL,"--conversation","--single-turn","--no-display-prompt","--no-warmup",
+    let cpu = matches!(engine, Engine::Cpu);
+    let executable = if cpu {
+        root.join("llama-completion.exe")
+    } else {
+        model_setup::cuda_runtime()?
+    };
+    if matches!(engine, Engine::Draft | Engine::TurboDraft) {
+        return draft_answer(
+            &executable,
+            root,
+            tier,
+            engine,
+            prompt(text, history),
+            serial,
+            id,
+        );
+    }
+    let mut command = Command::new(&executable);
+    command.current_dir(executable.parent()?).creation_flags(0x08000000)
+        .env_clear().env("SystemRoot", std::env::var_os("SystemRoot")?)
+        .arg("-m").arg(tier.path(root))
+        .args(["--conversation","--single-turn","--no-display-prompt","--no-warmup",
             "--no-escape","--color","off","-c","4096","-t",threads,"-n",tokens,"--temp","0.2",
-            "-sys","You are JARVIS, a local desktop assistant. Answer the current question in concise English. You have no tools. Never claim to have performed an action."])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+            "-ngl", if cpu {"0"} else {"99"},
+            "-sys","You are JARVIS, a local desktop assistant. Answer the current question in concise English. You have no tools. Never claim to have performed an action."]);
+    if matches!(engine, Engine::Turbo | Engine::TurboDraft) {
+        command.args([
+            "-fa",
+            "on",
+            "--cache-type-k",
+            "q8_0",
+            "--cache-type-v",
+            "turbo3",
+        ]);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -144,8 +196,10 @@ fn packaged_answer() {
 }
 
 pub fn probe(root: &Path) -> crate::speech::Result<()> {
-    let answer = run(
+    let answer = run_variant(
         root,
+        Tier::Lite,
+        Engine::Cpu,
         "What is the capital of France?",
         &[],
         &AtomicU64::new(0),
@@ -156,4 +210,107 @@ pub fn probe(root: &Path) -> crate::speech::Result<()> {
         return Err("Bundled Qwen3 returned an unexpected diagnostic answer".into());
     }
     Ok(())
+}
+
+fn draft_answer(
+    executable: &Path,
+    assets: &Path,
+    tier: Tier,
+    engine: Engine,
+    text: String,
+    serial: &AtomicU64,
+    id: u64,
+) -> Option<String> {
+    // Limit this process to one authenticated loopback session and reap it
+    // on completion, timeout, cancellation or startup failure.
+    struct Running(std::process::Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).ok()?;
+    let port = socket.local_addr().ok()?.port();
+    let token = format!("{:?}", unsafe {
+        windows::Win32::System::Com::CoCreateGuid().ok()?
+    });
+    let mut command = Command::new(executable.with_file_name("llama-server.exe"));
+    command
+        .current_dir(executable.parent()?)
+        .creation_flags(0x08000000)
+        .env_clear()
+        .env("SystemRoot", std::env::var_os("SystemRoot")?)
+        .args([
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--api-key",
+            &token,
+            "--parallel",
+            "1",
+            "-c",
+            "4096",
+            "-ngl",
+            "99",
+            "-ngld",
+            "99",
+            "--spec-type",
+            "draft-simple",
+            "--spec-draft-n-max",
+            "4",
+            "--no-warmup",
+        ])
+        .arg("-m")
+        .arg(tier.path(assets))
+        .arg("-md")
+        .arg(Tier::Lite.path(assets))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if matches!(engine, Engine::TurboDraft) {
+        command.args([
+            "-fa",
+            "on",
+            "--cache-type-k",
+            "q8_0",
+            "--cache-type-v",
+            "turbo3",
+        ]);
+    }
+    drop(socket);
+    let mut process = Running(command.spawn().ok()?);
+    let start = Instant::now();
+    loop {
+        if serial.load(Ordering::SeqCst) != id
+            || start.elapsed() > Duration::from_secs(40)
+            || process.0.try_wait().ok()?.is_some()
+        {
+            return None;
+        }
+        if crate::assistant::request(port, "/health", None, Some(&token)).is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let body = serde_json::json!({"messages":[
+            {"role":"system","content":"You are JARVIS, a local desktop assistant. Answer concisely in English. You have no tools."},
+            {"role":"user","content":text}
+        ],"chat_template_kwargs":{"enable_thinking":false},"temperature":0.2,"max_tokens":256,"stream":false});
+        let answer =
+            crate::assistant::request(port, "/v1/chat/completions", Some(body), Some(&token))
+                .and_then(|v| clean(v["choices"][0]["message"]["content"].as_str()?));
+        let _ = sender.send(answer);
+    });
+    while serial.load(Ordering::SeqCst) == id && start.elapsed() < Duration::from_secs(90) {
+        match receiver.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    None
 }

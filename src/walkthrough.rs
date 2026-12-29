@@ -7,13 +7,14 @@ pub struct Tour {
     updates: bool,
     error: bool,
     profile: std::path::PathBuf,
+    models: ModelChoice,
 }
 fn setting(name: &str) -> std::path::PathBuf {
     crate::desktop::view_request_path().with_file_name(name)
 }
 impl Tour {
     pub fn needed() -> bool {
-        !setting("quick-setup-v1").is_file()
+        !setting("quick-setup-v2").is_file()
     }
     pub fn new() -> Self {
         Self {
@@ -22,7 +23,8 @@ impl Tour {
             updates: fs::read_to_string(setting("online-updates.txt"))
                 .is_ok_and(|s| s.trim() == "on"),
             error: false,
-            profile: setting("quick-setup-v1"),
+            models: ModelChoice::default(),
+            profile: setting("quick-setup-v2"),
         }
     }
     fn save(&self) -> std::io::Result<()> {
@@ -40,8 +42,8 @@ impl Tour {
                 "Try typing   “Why is the sky blue?”",
             ),
             0 => (
-                "Your AI is ready",
-                "Qwen3 runs on this PC and loads only when you ask a question. Your hardware settings are automatic. No account or internet connection is needed for chat.",
+                "Choose your local AI",
+                "Lite is ready offline. Choose a larger model for more capable answers. JARVIS downloads only your choice and runs a local speed check before switching.",
                 "Try typing   “Why is the sky blue?”",
             ),
             1 => (
@@ -65,8 +67,15 @@ impl Tour {
         let screen = ui.max_rect();
         ui.painter()
             .rect_filled(screen, 0, Color32::from_rgb(4, 8, 13));
-        let size =
-            Vec2::new(560., 446.).min((screen.size() - Vec2::splat(18.)).max(Vec2::splat(120.)));
+        let size = Vec2::new(
+            620.,
+            if self.page == 0 && !self.own {
+                540.
+            } else {
+                446.
+            },
+        )
+        .min((screen.size() - Vec2::splat(18.)).max(Vec2::splat(120.)));
         let rect = egui::Rect::from_center_size(screen.center(), size);
         let mut done = false;
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -110,6 +119,9 @@ impl Tour {
                             ui.label(RichText::new(body).size(17.).color(muted));
                             ui.add_space(18.);
                             ui.label(RichText::new(sample).size(16.).color(cyan));
+                            if self.page == 0 && !self.own {
+                                self.models.show(ui);
+                            }
                             if self.page == 3 {
                                 ui.add_space(12.);
                                 ui.checkbox(
@@ -166,6 +178,9 @@ impl Tour {
                                             )
                                             .clicked()
                                         {
+                                            if self.page == 0 && !self.own {
+                                                self.models.show(ui);
+                                            }
                                             if self.page == 3 {
                                                 done = true;
                                             } else {
@@ -196,7 +211,8 @@ fn setup_clicks_on_small_display() {
         own: true,
         updates: false,
         error: false,
-        profile: temp.join("quick-setup-v1"),
+        models: ModelChoice::default(),
+        profile: temp.join("quick-setup-v2"),
     };
     let ctx = egui::Context::default();
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(854., 480.));
@@ -249,4 +265,93 @@ fn setup_clicks_on_small_display() {
     fs::remove_file(temp.join("online-updates.txt")).unwrap();
     fs::remove_file(&tour.profile).unwrap();
     fs::remove_dir(temp).unwrap();
+}
+
+struct ModelChoice {
+    tier: crate::model_setup::Tier,
+    cuda: bool,
+    job: Option<std::sync::mpsc::Receiver<(String, bool)>>,
+    message: String,
+}
+impl Default for ModelChoice {
+    fn default() -> Self {
+        Self {
+            tier: crate::model_setup::recommended(),
+            cuda: std::env::var_os("SystemRoot").is_some_and(|root| {
+                std::path::PathBuf::from(root)
+                    .join("System32/nvidia-smi.exe")
+                    .is_file()
+            }),
+            job: None,
+            message: String::new(),
+        }
+    }
+}
+impl ModelChoice {
+    fn show(&mut self, ui: &mut egui::Ui) {
+        use crate::model_setup::{self, Tier};
+        if let Some(rx) = &self.job {
+            loop {
+                match rx.try_recv() {
+                    Ok((line, done)) => {
+                        self.message = line;
+                        if done {
+                            self.job = None;
+                            break;
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.job = None;
+                        break;
+                    }
+                }
+            }
+        }
+        let busy = self.job.is_some();
+        let recommended = model_setup::recommended();
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.label(format!("Active: {}", model_setup::active_label()));
+            egui::ComboBox::from_id_salt("jarvis-local-model")
+                .selected_text(self.tier.label())
+                .show_ui(ui, |ui| {
+                    for tier in Tier::ALL {
+                        let label = if tier == recommended {
+                            format!("{} · Suggested", tier.label())
+                        } else {
+                            tier.label().to_string()
+                        };
+                        ui.selectable_value(&mut self.tier, tier, label);
+                    }
+                });
+            ui.checkbox(
+                &mut self.cuda,
+                "Test NVIDIA acceleration, draft decoding and TurboQuant (+837 MB)",
+            );
+            if ui.button("Set up and benchmark model").clicked() {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let (tier, cuda) = (self.tier, self.cuda);
+                self.message = "Starting model setup…".into();
+                self.job = Some(rx);
+                std::thread::spawn(move || {
+                    let result = model_setup::configure(tier, cuda, |step| {
+                        let _ = tx.send((step, false));
+                    });
+                    let message = match result {
+                        Ok(line) => format!("Ready · {line}"),
+                        Err(e) => format!("Setup failed. {e}"),
+                    };
+                    let _ = tx.send((message, true));
+                });
+            }
+        });
+        if busy {
+            ui.spinner();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if !self.message.is_empty() {
+            ui.label(&self.message);
+        }
+    }
 }

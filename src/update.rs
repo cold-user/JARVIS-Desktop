@@ -21,7 +21,12 @@ fn version(tag: &str) -> Option<(u32, u32, u32, u32)> {
     (parts.next().is_none()).then_some(result)
 }
 
-fn curl(url: &str, seconds: &str, max_bytes: &str, file: Option<&Path>) -> Result<Vec<u8>> {
+pub(crate) fn curl(
+    url: &str,
+    seconds: &str,
+    max_bytes: &str,
+    file: Option<&Path>,
+) -> Result<Vec<u8>> {
     let program = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing SystemRoot")?)
         .join("System32/curl.exe");
     let mut command = Command::new(program);
@@ -70,7 +75,7 @@ fn valid_repo(repo: &str) -> bool {
     })
 }
 
-fn digest(path: &Path) -> Result<String> {
+pub(crate) fn digest(path: &Path) -> Result<String> {
     let mut hasher = Sha256::new();
     let mut file = File::open(path)?;
     let mut buffer = [0; 65536];
