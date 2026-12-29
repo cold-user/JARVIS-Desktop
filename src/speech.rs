@@ -49,23 +49,6 @@ impl Voice {
             CoCreateInstance(&SpVoice, None, CLSCTX_INPROC_SERVER)?
         }))
     }
-    pub fn say(&self, text: &str) -> Result<()> {
-        let msg = HSTRING::from(text.replace('\0', " "));
-        unsafe { self.0.Speak(&msg, 17, None)? }
-        Ok(())
-    }
-    pub fn stop(&self) {
-        unsafe {
-            let _ = self.0.Speak(w!(""), 3, None);
-        }
-    }
-    pub fn playing(&self) -> bool {
-        unsafe {
-            let mut status = SPVOICESTATUS::default();
-            self.0.GetStatus(&mut status, std::ptr::null_mut()).is_ok()
-                && status.dwRunningState != SPRS_DONE.0 as u32
-        }
-    }
     pub fn synthesize(&self, text: &str) -> Result<Vec<i16>> {
         let (mem, stream) = memory()?;
         unsafe {

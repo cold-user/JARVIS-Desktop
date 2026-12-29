@@ -1,7 +1,8 @@
 use crate::{
     assistant::Assistant,
     microphone::{Block, Detector, Mic, rms},
-    speech::{Apartment, Decoder, Voice},
+    neural_voice::Voice,
+    speech::{Apartment, Decoder},
 };
 use eframe::egui;
 use serde_json::{Value, json};
@@ -131,7 +132,7 @@ struct Capture {
 impl Capture {
     fn push(&mut self, block: Block, level: f32, threshold: f32) -> bool {
         if self.pending.is_empty() && self.manual.is_none() && level < threshold {
-            if self.prefix.len() >= 6 {
+            if self.prefix.len() >= 10 {
                 self.prefix.pop_front();
             }
             self.prefix.push_back(block);
@@ -167,7 +168,7 @@ fn audio_loop(
     if voice.is_none() {
         core.emit(
             "notice",
-            "Windows speech voice unavailable. Replies will appear as text.",
+            "Bundled JARVIS voice unavailable. Run System Check.",
         )
     }
     let mut mic = Mic::open().ok();
@@ -241,6 +242,7 @@ fn audio_loop(
         if playing && !voice.as_ref().is_some_and(Voice::playing) {
             playing = false;
             echo = Instant::now() + Duration::from_millis(380);
+            listen = Instant::now() + Duration::from_secs(8);
             core.emit("spoken", "");
         }
         if !playing
@@ -290,9 +292,9 @@ fn audio_loop(
             if decoder.is_none() {
                 continue;
             }
-            let threshold = (noise * 2.7).max(0.008);
+            let threshold = (noise * 2.0).max(0.0035);
             if level < threshold && take.pending.is_empty() {
-                noise = 0.97 * noise + 0.03 * level.min(0.03);
+                noise = 0.97 * noise + 0.03 * level.min(0.012);
             }
             if take.manual.is_some() {
                 core.emit(
@@ -309,7 +311,7 @@ fn audio_loop(
             }
             let serial = epoch.load(Ordering::SeqCst);
             let mut words = String::new();
-            if input.voiced >= 3
+            if input.voiced >= 2
                 && let Some(engine) = &decoder
             {
                 let peak = input
@@ -377,4 +379,18 @@ fn speech_end() {
         assert!(!c.push([0; 640], 0., 0.008))
     }
     assert!(c.push([0; 640], 0., 0.008));
+}
+
+#[test]
+fn quiet_wake_capture() {
+    let mut capture = Capture::default();
+    for _ in 0..10 {
+        assert!(!capture.push([0; 640], 0.001, 0.0035));
+    }
+    for _ in 0..3 {
+        assert!(!capture.push([180; 640], 0.0055, 0.0035));
+    }
+    assert_eq!(capture.voiced, 3);
+    assert_eq!(capture.pending.len(), 13 * 640);
+    assert_eq!(wake_text("Hey Jarvis"), Some(""));
 }

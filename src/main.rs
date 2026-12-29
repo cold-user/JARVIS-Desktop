@@ -88,6 +88,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Unknown edition".into());
         }
         println!("JARVIS {} {}", edition(), env!("CARGO_PKG_VERSION"));
+        neural_voice::probe(&folder().join("Voice"))?;
+        println!("Offline Kokoro voice OK");
         let words = speech::probe()?;
         println!("Offline speech: {words}");
         if !words.to_lowercase().contains("track my hand")
@@ -145,5 +147,6 @@ mod capture;
 mod face;
 mod landmarks;
 mod microphone;
+mod neural_voice;
 mod speech;
 mod update;

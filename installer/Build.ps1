@@ -26,6 +26,35 @@ $lines=foreach($group in $groups){
  }
  '</Component></DirectoryRef>'
 }
+# Always install the native Kokoro voice, including its offline phonemizer data.
+$voiceRoot=Join-Path $Payload 'Data\Voice'
+if(!(Test-Path -LiteralPath $voiceRoot)){throw 'Bundled voice missing'}
+$voiceComponents=[System.Collections.Generic.List[string]]::new()
+function Add-VoiceDirectory([string]$path){
+ $relative=[IO.Path]::GetRelativePath($voiceRoot,$path)
+ $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($relative))).Substring(0,24)
+ $dir="VoiceDir_$hash"
+ $component="VoiceComp_$hash"
+ $name=[System.Security.SecurityElement]::Escape((Split-Path $path -Leaf))
+ "<Directory Id=""$dir"" Name=""$name"">"
+ $guid=[guid]::new([byte[]]([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("JarvisVoice:"+$relative))[0..15]))
+ "<Component Id=""$component"" Guid=""$guid"" Win64=""yes"">"
+ "<RegistryValue Root=""HKCU"" Key=""Software\Snowfall Studios\JARVIS Desktop Beta"" Name=""$component"" Type=""integer"" Value=""1"" KeyPath=""yes""/>"
+ "<RemoveFolder Id=""Remove_$dir"" On=""uninstall""/>"
+ foreach($file in Get-ChildItem -LiteralPath $path -File){
+   $fileId='VoiceFile_'+[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetRelativePath($voiceRoot,$file.FullName)))).Substring(0,24)
+   '<File Id="{0}" Source="{1}"/>' -f $fileId,[System.Security.SecurityElement]::Escape($file.FullName)
+ }
+ '</Component>'
+ $voiceComponents.Add($component)
+ foreach($child in Get-ChildItem -LiteralPath $path -Directory){Add-VoiceDirectory $child.FullName}
+ '</Directory>'
+}
+$lines+=@('<DirectoryRef Id="DataFolder">')
+$lines+=@(Add-VoiceDirectory $voiceRoot)
+$lines+=@('</DirectoryRef>','<ComponentGroup Id="VoiceComponents">')
+$lines+=@($voiceComponents|ForEach-Object{'<ComponentRef Id="{0}"/>' -f $_})
+$lines+='</ComponentGroup>'
 New-Item $Out -ItemType Directory -Force | Out-Null
 @('<Include xmlns="http://schemas.microsoft.com/wix/2006/wi">',$lines,'</Include>')|Set-Content "$Out\Files.wxi" -Encoding utf8
 & "$Wix\candle.exe" -nologo -arch x64 "-I$Out" "-dPayload=$Payload" -out "$Out\Setup.wixobj" "$PSScriptRoot\Setup.wxs"
