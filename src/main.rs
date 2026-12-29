@@ -51,6 +51,7 @@ fn folder() -> std::path::PathBuf {
 }
 mod local_ai;
 mod model_setup;
+mod wake;
 mod walkthrough;
 fn profile(gib: u64, cpus: usize) -> &'static str {
     if gib >= 30 && cpus >= 12 {
@@ -91,6 +92,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("JARVIS {} {}", edition(), env!("CARGO_PKG_VERSION"));
         neural_voice::probe(&folder().join("Voice"))?;
         println!("Offline Kokoro voice OK");
+        let _wake = wake::Spotter::new(&folder().join("Voice"))?;
+        println!("Offline wake-word model OK");
         if !local_ai::own() {
             local_ai::probe(&folder().join("AI"))?;
             println!("Bundled Qwen3 local generation OK");

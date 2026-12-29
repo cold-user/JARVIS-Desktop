@@ -204,7 +204,7 @@ impl Decoder {
             })?;
             self.rec.SetRecoState(SPRST_ACTIVE)?;
         }
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(3);
         let mut out = vec![];
         while Instant::now() < deadline {
             let (words, end) = self.drain()?;

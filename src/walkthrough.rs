@@ -14,7 +14,7 @@ fn setting(name: &str) -> std::path::PathBuf {
 }
 impl Tour {
     pub fn needed() -> bool {
-        !setting("quick-setup-v3").is_file()
+        !setting("quick-setup-v4").is_file()
     }
     pub fn new() -> Self {
         Self {
@@ -24,7 +24,7 @@ impl Tour {
                 .is_ok_and(|s| s.trim() == "on"),
             error: false,
             models: ModelChoice::default(),
-            profile: setting("quick-setup-v3"),
+            profile: setting("quick-setup-v4"),
         }
     }
     fn save(&self) -> std::io::Result<()> {
@@ -39,12 +39,12 @@ impl Tour {
             0 if self.own => (
                 "Connect your local AI",
                 "Load a model in LM Studio or another OpenAI-compatible server. Start it on 127.0.0.1 port 1234. JARVIS uses its first model for chat. Built-in commands work without it.",
-                "Try typing   “Why is the sky blue?”",
+                "",
             ),
             0 => (
                 "Choose your local AI",
                 "Lite is ready offline. Choose a larger model for more capable answers. JARVIS downloads only your choice and runs a local speed check before switching.",
-                "Try typing   “Why is the sky blue?”",
+                "",
             ),
             1 => (
                 "Ask by voice or text",
@@ -118,7 +118,9 @@ impl Tour {
                             ui.add_space(10.);
                             ui.label(RichText::new(body).size(17.).color(muted));
                             ui.add_space(18.);
-                            ui.label(RichText::new(sample).size(16.).color(cyan));
+                            if !sample.is_empty() {
+                                ui.label(RichText::new(sample).size(16.).color(cyan));
+                            }
                             if self.page == 0 && !self.own {
                                 self.models.show(ui);
                             }
@@ -212,7 +214,7 @@ fn setup_clicks_on_small_display() {
         updates: false,
         error: false,
         models: ModelChoice::default(),
-        profile: temp.join("quick-setup-v3"),
+        profile: temp.join("quick-setup-v4"),
     };
     let ctx = egui::Context::default();
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(854., 480.));
@@ -354,7 +356,7 @@ impl ModelChoice {
                 });
             ui.checkbox(
                 &mut self.cuda,
-                "Test NVIDIA acceleration, draft decoding and TurboQuant (+837 MB)",
+                "Test NVIDIA acceleration, prompt drafting and TurboQuant (+837 MB)",
             );
             if ui.button("Set up selected model").clicked() {
                 self.start(self.tier, self.cuda, true);

@@ -29,3 +29,14 @@ https://huggingface.co/Qwen/Qwen3-4B-GGUF
 https://huggingface.co/Qwen/Qwen3-8B-GGUF
 Optional CUDA acceleration uses TheTom's llama.cpp TurboQuant+ build tqp-v0.4.0, downloaded from its release.
 https://github.com/TheTom/llama-cpp-turboquant/releases/tag/tqp-v0.4.0
+
+Additional Beta 8 models and terms
+Gemma 3 4B and 12B use the Gemma Terms of Use.
+https://ai.google.dev/gemma/terms
+https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF
+https://huggingface.co/ggml-org/gemma-3-12b-it-GGUF
+Ministral 3 8B Instruct and GPT-OSS 20B are distributed under Apache-2.0.
+https://huggingface.co/bartowski/mistralai_Ministral-3-8B-Instruct-2512-GGUF
+https://huggingface.co/ggml-org/gpt-oss-20b-GGUF
+The offline wake word uses sherpa-onnx's bilingual Zipformer keyword spotter.
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models

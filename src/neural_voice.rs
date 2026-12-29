@@ -297,7 +297,10 @@ impl Voice {
         thread::Builder::new()
             .name("JARVIS Kokoro".into())
             .spawn(move || {
-                let mut engine = None;
+                let mut engine = Engine::new(&root).ok();
+                if let Some(engine) = &engine {
+                    let _ = engine.render("Ready, Sir.");
+                }
                 while let Ok((id, text)) = rx.recv() {
                     if worker_serial.load(Ordering::Acquire) != id {
                         continue;

@@ -91,8 +91,8 @@ pub fn run_variant(
     }
     let (threads, tokens) = match crate::edition() {
         "Lite" => ("2", "128"),
-        "Pro" => ("6", "320"),
-        _ => ("4", "224"),
+        "Pro" => ("6", "192"),
+        _ => ("4", "160"),
     };
     let cpu = matches!(engine, Engine::Cpu);
     let executable = if cpu {
@@ -118,7 +118,7 @@ pub fn run_variant(
         .args(["--conversation","--single-turn","--no-display-prompt","--no-warmup",
             "--no-escape","--color","off","-c","4096","-t",threads,"-n",tokens,"--temp","0.2",
             "-ngl", if cpu {"0"} else {"99"},
-            "-sys","You are JARVIS, a local desktop assistant. Answer the current question in concise English. You have no tools. Never claim to have performed an action."]);
+            "-sys","You are JARVIS, a local desktop assistant. Answer the current question in concise English. Prefer one to three sentences. You have no tools. Never claim to have performed an action."]);
     if matches!(engine, Engine::Turbo | Engine::TurboDraft) {
         command.args([
             "-fa",
@@ -254,18 +254,14 @@ fn draft_answer(
             "4096",
             "-ngl",
             "99",
-            "-ngld",
-            "99",
+            "--spec-ngram-simple-size-n",
+            "6",
             "--spec-type",
-            "draft-simple",
-            "--spec-draft-n-max",
-            "4",
+            "ngram-simple",
             "--no-warmup",
         ])
         .arg("-m")
         .arg(tier.path(assets))
-        .arg("-md")
-        .arg(Tier::Lite.path(assets))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

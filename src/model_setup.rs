@@ -14,14 +14,24 @@ pub enum Tier {
     Lite,
     Standard,
     Pro,
+    High,
+    Ultra,
 }
 impl Tier {
-    pub const ALL: [Self; 3] = [Self::Lite, Self::Standard, Self::Pro];
+    pub const ALL: [Self; 5] = [
+        Self::Lite,
+        Self::Standard,
+        Self::Pro,
+        Self::High,
+        Self::Ultra,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Lite => "Lite · Qwen3 0.6B · 640 MB",
-            Self::Standard => "Standard · Qwen3 4B · 2.5 GB",
-            Self::Pro => "Pro · Qwen3 8B · 5.0 GB",
+            Self::Standard => "Standard · Gemma 3 4B · 2.5 GB",
+            Self::Pro => "Pro · Ministral 3 8B · 5.2 GB",
+            Self::High => "10 GB VRAM / 32 GB RAM · Gemma 3 12B · 7.3 GB",
+            Self::Ultra => "24 GB VRAM / 64 GB RAM · GPT-OSS 20B · 12.1 GB",
         }
     }
     fn key(self) -> &'static str {
@@ -29,27 +39,41 @@ impl Tier {
             Self::Lite => "lite",
             Self::Standard => "standard",
             Self::Pro => "pro",
+            Self::High => "high",
+            Self::Ultra => "ultra",
         }
     }
     fn file(self) -> &'static str {
         match self {
             Self::Lite => "Qwen3-0.6B-Q8_0.gguf",
-            Self::Standard => "Qwen3-4B-Q4_K_M.gguf",
-            Self::Pro => "Qwen3-8B-Q4_K_M.gguf",
+            Self::Standard => "gemma-3-4b-it-Q4_K_M.gguf",
+            Self::Pro => "mistralai_Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+            Self::High => "gemma-3-12b-it-Q4_K_M.gguf",
+            Self::Ultra => "gpt-oss-20b-MXFP4.gguf",
         }
     }
     fn remote(self) -> Option<(&'static str, &'static str, u64)> {
         match self {
             Self::Lite => None,
             Self::Standard => Some((
-                "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
-                "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
-                2497280256,
+                "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/d0976223747697cb51e056d85c532013931fe52e/gemma-3-4b-it-Q4_K_M.gguf",
+                "882e8d2db44dc554fb0ea5077cb7e4bc49e7342a1f0da57901c0802ea21a0863",
+                2489757856,
             )),
             Self::Pro => Some((
-                "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
-                "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
-                5027783488,
+                "https://huggingface.co/bartowski/mistralai_Ministral-3-8B-Instruct-2512-GGUF/resolve/ad82bf81321f4b22de70014ecd5135730115f6a8/mistralai_Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+                "7deb50ecb3afca928f0aa6dccdb87ed4ce4ab3991797e5fc0e0dedb92754802a",
+                5198387456,
+            )),
+            Self::High => Some((
+                "https://huggingface.co/ggml-org/gemma-3-12b-it-GGUF/resolve/ec0cbabd8dbff316f659876a50202295c3c4a314/gemma-3-12b-it-Q4_K_M.gguf",
+                "7bb69bff3f48a7b642355d64a90e481182a7794707b3133890646b1efa778ff5",
+                7300574976,
+            )),
+            Self::Ultra => Some((
+                "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf",
+                "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+                12109566624,
             )),
         }
     }
@@ -61,7 +85,6 @@ impl Tier {
         }
     }
 }
-
 #[derive(Clone, Copy)]
 pub enum Engine {
     Cpu,
@@ -76,8 +99,8 @@ impl Engine {
             Self::Cpu => "CPU",
             Self::Cuda => "CUDA",
             Self::Turbo => "CUDA + TurboQuant",
-            Self::Draft => "CUDA + draft model",
-            Self::TurboDraft => "CUDA + TurboQuant + draft model",
+            Self::Draft => "CUDA + prompt drafting",
+            Self::TurboDraft => "CUDA + TurboQuant + prompt drafting",
         }
     }
 }
@@ -93,6 +116,8 @@ pub fn active() -> (Tier, Engine) {
     let tier = match fields.next() {
         Some("standard") => Tier::Standard,
         Some("pro") => Tier::Pro,
+        Some("high") => Tier::High,
+        Some("ultra") => Tier::Ultra,
         _ => Tier::Lite,
     };
     let engine = match fields.next() {
@@ -102,7 +127,11 @@ pub fn active() -> (Tier, Engine) {
         Some("turbo-draft") => Engine::TurboDraft,
         _ => Engine::Cpu,
     };
-    (tier, engine)
+    if tier != Tier::Lite && !tier.path(&crate::folder().join("AI")).is_file() {
+        (Tier::Lite, Engine::Cpu)
+    } else {
+        (tier, engine)
+    }
 }
 pub fn active_label() -> String {
     let (tier, engine) = active();

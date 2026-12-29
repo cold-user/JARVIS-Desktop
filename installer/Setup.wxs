@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="JARVIS Desktop Beta" Manufacturer="Snowfall Studios" Language="1033"
-           Version="0.1.7" UpgradeCode="{C38831CF-5E74-4BB9-B8FD-04A129C632D8}">
+           Version="0.1.8" UpgradeCode="{C38831CF-5E74-4BB9-B8FD-04A129C632D8}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" />
     <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="no"
                   DowngradeErrorMessage="A newer version of JARVIS Desktop is installed." />

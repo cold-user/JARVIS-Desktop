@@ -128,6 +128,7 @@ struct Capture {
     silence: usize,
     voiced: usize,
     detector: Detector,
+    heard_wake: bool,
 }
 impl Capture {
     fn push(&mut self, block: Block, level: f32, threshold: f32) -> bool {
@@ -148,7 +149,7 @@ impl Capture {
         } else {
             self.silence += 1
         }
-        self.pending.len() >= 240000 || self.silence >= if self.voiced == 0 { 125 } else { 14 }
+        self.pending.len() >= 240000 || self.silence >= if self.voiced == 0 { 125 } else { 10 }
     }
 }
 fn audio_loop(
@@ -159,6 +160,7 @@ fn audio_loop(
     let _com = Apartment::init()?;
     let voice = Voice::new(core.clone()).ok();
     let decoder = Decoder::new().ok();
+    let mut spotter = crate::wake::Spotter::new(&crate::folder().join("Voice")).ok();
     if decoder.is_none() {
         core.emit(
             "notice",
@@ -198,6 +200,9 @@ fn audio_loop(
                 }
                 Message::Wake(on) => {
                     wake = on;
+                    if let Some(spotter) = &mut spotter {
+                        spotter.reset();
+                    }
                     if on && mic.is_none() {
                         mic = Mic::open().ok();
                     }
@@ -251,6 +256,9 @@ fn audio_loop(
         {
             listen = Instant::now();
             take = Capture::default();
+            if let Some(spotter) = &mut spotter {
+                spotter.reset();
+            }
             playing = voice.as_ref().is_some_and(|v| v.say(&text).is_ok());
         }
         if !wake && take.manual.is_none() {
@@ -285,12 +293,22 @@ fn audio_loop(
                     take.voiced = 0;
                     take.silence = 0;
                     listen = Instant::now();
+                    take.heard_wake = false;
                     core.emit("camera_command", "toggle");
                     continue;
                 }
             }
             if decoder.is_none() {
                 continue;
+            }
+            if wake
+                && take.manual.is_none()
+                && let Some(spotter) = &mut spotter
+                && spotter.receive(&pcm)
+                && take.pending.len() < 26000
+            {
+                take.heard_wake = true;
+                core.emit("notice", "Listening");
             }
             let threshold = (noise * 1.8).max(0.0025);
             if level < threshold && take.pending.is_empty() {
@@ -326,7 +344,7 @@ fn audio_loop(
                     *x = (*x as f32 * gain) as i16;
                 }
                 let can_follow_up = Instant::now() <= listen;
-                let decoded = if input.manual.is_none() && !can_follow_up {
+                let decoded = if input.manual.is_none() && !can_follow_up && !input.heard_wake {
                     match engine.decode(&input.pending, true) {
                         Ok(phrase) if wake_text(&phrase).is_some() => Ok(phrase),
                         _ => engine.decode(&input.pending, false),
@@ -345,7 +363,15 @@ fn audio_loop(
             if input.manual.is_some() {
                 core.emit("voice_ready", "");
             }
-            if serial != epoch.load(Ordering::SeqCst) || words.is_empty() {
+            if serial != epoch.load(Ordering::SeqCst) {
+                continue;
+            }
+            if input.heard_wake && wake_text(&words).is_none() {
+                listen = Instant::now() + Duration::from_secs(8);
+                core.emit("notice", "Listening");
+                continue;
+            }
+            if words.is_empty() {
                 continue;
             }
             if input.manual == Some(true) {
@@ -384,7 +410,7 @@ fn speech_end() {
     for _ in 0..5 {
         assert!(!c.push([0; 640], 0.1, 0.008))
     }
-    for _ in 0..13 {
+    for _ in 0..9 {
         assert!(!c.push([0; 640], 0., 0.008))
     }
     assert!(c.push([0; 640], 0., 0.008));
