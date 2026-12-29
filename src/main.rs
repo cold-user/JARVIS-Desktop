@@ -49,6 +49,7 @@ fn folder() -> std::path::PathBuf {
         .unwrap()
         .join("Data")
 }
+mod english_asr;
 mod local_ai;
 mod model_setup;
 mod wake;

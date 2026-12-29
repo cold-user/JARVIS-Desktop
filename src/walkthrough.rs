@@ -8,13 +8,14 @@ pub struct Tour {
     error: bool,
     profile: std::path::PathBuf,
     models: ModelChoice,
+    mic: MicrophoneChoice,
 }
 fn setting(name: &str) -> std::path::PathBuf {
     crate::desktop::view_request_path().with_file_name(name)
 }
 impl Tour {
     pub fn needed() -> bool {
-        !setting("quick-setup-v4").is_file()
+        !setting("quick-setup-v5").is_file()
     }
     pub fn new() -> Self {
         Self {
@@ -24,7 +25,8 @@ impl Tour {
                 .is_ok_and(|s| s.trim() == "on"),
             error: false,
             models: ModelChoice::default(),
-            profile: setting("quick-setup-v4"),
+            mic: MicrophoneChoice::default(),
+            profile: setting("quick-setup-v5"),
         }
     }
     fn save(&self) -> std::io::Result<()> {
@@ -32,6 +34,9 @@ impl Tour {
             self.profile.with_file_name("online-updates.txt"),
             if self.updates { "on" } else { "off" },
         )?;
+        if self.mic.changed {
+            crate::microphone::save_selection(self.mic.selected)?;
+        }
         fs::write(&self.profile, "done")
     }
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
@@ -69,7 +74,7 @@ impl Tour {
             .rect_filled(screen, 0, Color32::from_rgb(4, 8, 13));
         let size = Vec2::new(
             620.,
-            if self.page == 0 && !self.own {
+            if (self.page == 0 && !self.own) || self.page == 1 {
                 540.
             } else {
                 446.
@@ -123,6 +128,9 @@ impl Tour {
                             }
                             if self.page == 0 && !self.own {
                                 self.models.show(ui);
+                            }
+                            if self.page == 1 {
+                                self.mic.show(ui);
                             }
                             if self.page == 3 {
                                 ui.add_space(12.);
@@ -180,9 +188,6 @@ impl Tour {
                                             )
                                             .clicked()
                                         {
-                                            if self.page == 0 && !self.own {
-                                                self.models.show(ui);
-                                            }
                                             if self.page == 3 {
                                                 done = true;
                                             } else {
@@ -214,7 +219,8 @@ fn setup_clicks_on_small_display() {
         updates: false,
         error: false,
         models: ModelChoice::default(),
-        profile: temp.join("quick-setup-v4"),
+        mic: MicrophoneChoice::default(),
+        profile: temp.join("quick-setup-v5"),
     };
     let ctx = egui::Context::default();
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(854., 480.));
@@ -346,11 +352,14 @@ impl ModelChoice {
                 .selected_text(self.tier.label())
                 .show_ui(ui, |ui| {
                     for tier in Tier::ALL {
-                        let label = if tier == recommended {
-                            format!("{} · Suggested", tier.label())
-                        } else {
-                            tier.label().to_string()
-                        };
+                        let assets = crate::folder().join("AI");
+                        let mut label = tier.label().to_string();
+                        if tier.path(&assets).is_file() {
+                            label.push_str(" · Installed");
+                        }
+                        if tier == recommended {
+                            label.push_str(" · Suggested");
+                        }
                         ui.selectable_value(&mut self.tier, tier, label);
                     }
                 });
@@ -370,5 +379,130 @@ impl ModelChoice {
         if !self.message.is_empty() {
             ui.label(&self.message);
         }
+    }
+}
+
+struct MicrophoneChoice {
+    selected: u32,
+    changed: bool,
+    state: String,
+    level: f32,
+    test: Option<std::sync::mpsc::Receiver<MicTest>>,
+}
+enum MicTest {
+    Level(f32),
+    Finished(String),
+}
+
+impl Default for MicrophoneChoice {
+    fn default() -> Self {
+        Self {
+            selected: crate::microphone::selection(),
+            changed: false,
+            state: String::new(),
+            level: 0.,
+            test: None,
+        }
+    }
+}
+impl MicrophoneChoice {
+    fn show(&mut self, ui: &mut egui::Ui) {
+        use windows::Win32::Media::Audio::WAVE_MAPPER;
+        if let Some(rx) = &self.test {
+            loop {
+                match rx.try_recv() {
+                    Ok(MicTest::Level(level)) => self.level = level,
+                    Ok(MicTest::Finished(state)) => {
+                        self.state = state;
+                        self.test = None;
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.test = None;
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                }
+            }
+        }
+        let choices = crate::microphone::inputs();
+        let name = choices
+            .iter()
+            .find(|device| device.id == self.selected)
+            .map_or("Windows default microphone", |device| &device.name);
+        let before = self.selected;
+        ui.add_enabled_ui(self.test.is_none(), |ui| {
+            egui::ComboBox::from_id_salt("jarvis-microphone")
+                .selected_text(name)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.selected,
+                        WAVE_MAPPER,
+                        "Windows default microphone",
+                    );
+                    for device in &choices {
+                        ui.selectable_value(
+                            &mut self.selected,
+                            device.id,
+                            format!("{} · Input {}", device.name, device.id + 1),
+                        );
+                    }
+                });
+            if ui.button("Test microphone").clicked() {
+                self.start_test();
+            }
+        });
+        if before != self.selected {
+            self.changed = true;
+            self.state.clear();
+            self.level = 0.;
+        }
+        if self.test.is_some() {
+            ui.add(egui::ProgressBar::new((self.level * 16.).clamp(0., 1.)));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(70));
+        }
+        if !self.state.is_empty() {
+            ui.label(&self.state);
+        }
+    }
+
+    fn start_test(&mut self) {
+        use std::{
+            thread,
+            time::{Duration, Instant},
+        };
+        let id = self.selected;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.test = Some(rx);
+        self.state = "Say “Hey Jarvis” now.".into();
+        self.level = 0.;
+        thread::spawn(move || {
+            let result = (|| -> Result<String, String> {
+                let mut mic = crate::microphone::Mic::open_device(id)
+                    .map_err(|code| format!("Windows could not open this microphone ({code})."))?;
+                let mut spotter = crate::wake::Spotter::new(&crate::folder().join("Voice"))
+                    .map_err(|error| error.to_string())?;
+                let until = Instant::now() + Duration::from_secs(7);
+                let mut peak = 0_f32;
+                while Instant::now() < until {
+                    if let Some(samples) = mic.read() {
+                        let level = crate::microphone::rms(&samples);
+                        peak = peak.max(level);
+                        if tx.send(MicTest::Level(level)).is_err() {
+                            return Ok(String::new());
+                        }
+                        if spotter.receive(&crate::wake::normalized_block(&samples, level)) {
+                            return Ok("Wake phrase detected on this microphone.".into());
+                        }
+                    } else {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                }
+                Ok(if peak<0.002 {"Very little input. Try a different microphone or check its mute and level."} else {"Input detected. The wake phrase was missed. Try again or choose a different microphone."}.into())
+            })();
+            let state = result.unwrap_or_else(|error| error);
+            let _ = tx.send(MicTest::Finished(state));
+        });
     }
 }

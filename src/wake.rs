@@ -126,10 +126,10 @@ impl Spotter {
         cfg.model_config.provider = c"cpu".as_ptr();
         cfg.model_config.num_threads = 1;
         cfg.model_config.model_type = c"zipformer2".as_ptr();
-        cfg.max_active_paths = 4;
+        cfg.max_active_paths = 8;
         cfg.num_trailing_blanks = 1;
         cfg.keywords_score = 1.5;
-        cfg.keywords_threshold = 0.25;
+        cfg.keywords_threshold = 0.18;
         cfg.keywords_file = keywords.as_ptr();
         unsafe {
             let library = Library::load_with_flags(
@@ -234,4 +234,14 @@ fn wakes_from_generated_english() {
             .chunks_exact(640)
             .any(|chunk| spotter.receive(chunk.try_into().unwrap()))
     );
+}
+
+// Give quiet input headroom without raising the level of normal speech.
+pub fn normalized_block(pcm: &[i16; 640], level: f32) -> [i16; 640] {
+    let gain = if level > 0.0007 {
+        (0.025 / level).clamp(1., 6.)
+    } else {
+        1.
+    };
+    pcm.map(|sample| (f32::from(sample) * gain) as i16)
 }

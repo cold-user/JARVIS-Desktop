@@ -40,3 +40,12 @@ https://huggingface.co/bartowski/mistralai_Ministral-3-8B-Instruct-2512-GGUF
 https://huggingface.co/ggml-org/gpt-oss-20b-GGUF
 The offline wake word uses sherpa-onnx's bilingual Zipformer keyword spotter.
 https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models
+
+Offline English speech recognition uses Whisper base.en from OpenAI and the Sherpa ONNX runtime.
+https://github.com/openai/whisper
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+Optional Qwen2.5 3B Instruct Abliterated by huihui-ai with GGUF conversion by TensorBlock.
+https://huggingface.co/tensorblock/Qwen2.5-3B-Instruct-abliterated-GGUF
+Optional model choices also include SmolLM2 and Phi 3.5 Mini.
+https://huggingface.co/bartowski/SmolLM2-1.7B-Instruct-GGUF
+https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF

@@ -188,9 +188,10 @@ pub fn waveform(paint: &Painter, rect: Rect, peaks: &VecDeque<(f32, f32)>, fade:
     if fade <= 0.0 || peaks.is_empty() {
         return;
     }
-    let maximum = peaks.iter().fold(0.16_f32, |max, &(low, high)| {
-        max.max(low.abs()).max(high.abs())
-    });
+    let maximum = peaks.iter().fold(
+        if mic { 0.025_f32 } else { 0.16_f32 },
+        |max, &(low, high)| max.max(low.abs()).max(high.abs()),
+    );
     let gain = rect.height() / (2.1 * maximum);
     let step = rect.width() / (WAVE_POINTS - 1) as f32;
     let tint = if mic { (85, 218, 228) } else { (105, 179, 255) };

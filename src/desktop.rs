@@ -1422,6 +1422,7 @@ impl eframe::App for Desktop {
                 if self.starting {
                     self.begin();
                 } else {
+                    self.send("reload_mic", Value::Null);
                     self.update = crate::update::start(ctx.clone());
                 }
             }

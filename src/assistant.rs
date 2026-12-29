@@ -287,7 +287,7 @@ impl Assistant {
                     let history=this.history.lock().unwrap().clone();
                     local_chat(1234,&text,history).unwrap_or_else(||"Start your local AI server on 127.0.0.1 port 1234 and load a model.".into())
                 }
-                _=>{this.emit("notice",format!("Generating locally · {}", crate::model_setup::active_label()));let history=this.history.lock().unwrap().clone();crate::local_ai::run(&crate::folder().join("AI"),&text,&history,&this.serial,id).unwrap_or_else(||"Local AI unavailable. Run System Check from Start.".into())}
+                _=>{this.emit("notice","Thinking…");let history=this.history.lock().unwrap().clone();crate::local_ai::run(&crate::folder().join("AI"),&text,&history,&this.serial,id).unwrap_or_else(||"Local AI unavailable. Run System Check from Start.".into())}
             };
             let mut messages = this.history.lock().unwrap();
             if this.serial.load(Ordering::SeqCst) == id {

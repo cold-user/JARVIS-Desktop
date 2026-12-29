@@ -3,6 +3,66 @@ use windows::{Win32::Media::Audio::*, core::PSTR};
 const N: usize = 24;
 pub type Block = [i16; 640];
 const HDR: u32 = std::mem::size_of::<WAVEHDR>() as u32;
+#[derive(Clone, Debug)]
+pub struct Input {
+    pub id: u32,
+    pub name: String,
+}
+pub fn inputs() -> Vec<Input> {
+    let count = unsafe { waveInGetNumDevs() };
+    (0..count)
+        .filter_map(|id| {
+            let mut caps = WAVEINCAPSW::default();
+            let size = std::mem::size_of::<WAVEINCAPSW>() as u32;
+            if unsafe { waveInGetDevCapsW(id as usize, &mut caps, size) } != 0 {
+                return None;
+            }
+            let product = caps.szPname;
+            let end = product
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(product.len());
+            let name = String::from_utf16_lossy(&product[..end]);
+            Some(Input { id, name })
+        })
+        .collect()
+}
+fn preference() -> std::path::PathBuf {
+    crate::desktop::view_request_path().with_file_name("microphone.txt")
+}
+pub fn selection() -> u32 {
+    let Ok(value) = std::fs::read_to_string(preference()) else {
+        return WAVE_MAPPER;
+    };
+    let Some((id, name)) = value.trim().split_once('\t') else {
+        return WAVE_MAPPER;
+    };
+    let choices = inputs();
+    if let Some(device) = choices
+        .iter()
+        .find(|d| d.name == name && id.parse::<u32>().ok() == Some(d.id))
+    {
+        return device.id;
+    }
+    let mut matching = choices.iter().filter(|d| d.name == name);
+    match (matching.next(), matching.next()) {
+        (Some(device), None) => device.id,
+        _ => WAVE_MAPPER,
+    }
+}
+pub fn save_selection(id: u32) -> std::io::Result<()> {
+    let value = if id == WAVE_MAPPER {
+        String::new()
+    } else {
+        let device = inputs()
+            .into_iter()
+            .find(|device| device.id == id)
+            .ok_or_else(|| std::io::Error::other("That microphone is no longer connected"))?;
+        format!("{}\t{}", device.id, device.name)
+    };
+    std::fs::create_dir_all(preference().parent().unwrap())?;
+    std::fs::write(preference(), value)
+}
 pub struct Mic {
     handle: HWAVEIN,
     headers: Box<[WAVEHDR; N]>,
@@ -12,11 +72,14 @@ pub struct Mic {
 }
 impl Mic {
     pub fn open() -> Result<Self, u32> {
+        Self::open_device(selection())
+    }
+    pub fn open_device(device: u32) -> Result<Self, u32> {
         let mut h = HWAVEIN::default();
         unsafe {
             let rc = waveInOpen(
                 Some(&mut h),
-                WAVE_MAPPER,
+                device,
                 &crate::speech::format(),
                 None,
                 None,
@@ -60,7 +123,9 @@ impl Mic {
             if flags & WHDR_DONE == 0 {
                 return None;
             }
-            let block = self.samples[self.index];
+            let mut block = self.samples[self.index];
+            let valid = ((*hdr).dwBytesRecorded as usize / 2).min(block.len());
+            block[valid..].fill(0);
             (*hdr).dwBytesRecorded = 0;
             if waveInAddBuffer(self.handle, hdr, HDR) != 0 {
                 return None;
@@ -202,4 +267,123 @@ fn live_microphone() {
     }
     println!("{count} microphone blocks received and discarded");
     assert!(count > 3)
+}
+
+#[test]
+#[ignore = "opens microphone inputs briefly and reports levels and wake matches"]
+fn guided_microphone_check() {
+    use std::{
+        path::PathBuf,
+        thread,
+        time::{Duration, Instant},
+    };
+    let dir = PathBuf::from(std::env::var_os("TEST_VOICE").unwrap());
+    let _apartment = crate::speech::Apartment::init().unwrap();
+    let mut devices = inputs();
+    devices.insert(
+        0,
+        Input {
+            id: WAVE_MAPPER,
+            name: "Windows default".into(),
+        },
+    );
+    println!("Remembered input ID: {}", selection());
+    let mut open = Vec::new();
+    for device in devices {
+        match (Mic::open_device(device.id), crate::wake::Spotter::new(&dir)) {
+            (Ok(mic), Ok(wake)) => open.push((device, mic, wake, 0_f32, 0_u32, 0_u32)),
+            (Err(error), _) => println!(
+                "Input {} {} failed to open: {error}",
+                device.id, device.name
+            ),
+            (_, Err(error)) => panic!("Wake detector failed: {error}"),
+        }
+    }
+    let started = Instant::now();
+    let length = std::env::var("JARVIS_TEST_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(18_u64)
+        .clamp(3, 30);
+    assert!(!open.is_empty(), "No Windows input could be opened");
+    println!("Listening for {length} seconds. No microphone audio is saved.");
+    while started.elapsed() < Duration::from_secs(length) {
+        for (_, mic, wake, peak, matches, blocks) in &mut open {
+            for _ in 0..10 {
+                let Some(samples) = mic.read() else { break };
+                let level = rms(&samples);
+                *peak = peak.max(level);
+                *blocks += 1;
+                if wake.receive(&crate::wake::normalized_block(&samples, level)) {
+                    *matches += 1;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(6));
+    }
+    for (device, _, _, peak, matches, blocks) in &open {
+        println!(
+            "Input {} | {} | peak {:.4} | {} blocks | {} wake matches",
+            device.id, device.name, peak, blocks, matches
+        );
+    }
+}
+
+#[test]
+#[ignore = "live headset test; keeps audio and transcripts in memory"]
+fn guided_wake_pipeline() {
+    let _com = crate::speech::Apartment::init().unwrap();
+    let mut mic = Mic::open().unwrap();
+    let decoder = crate::speech::Decoder::new().unwrap();
+    let voice = std::env::var_os("TEST_VOICE").unwrap();
+    let mut wake = crate::wake::Spotter::new(std::path::Path::new(&voice)).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(22);
+    let mut samples = Vec::new();
+    let mut hits = 0;
+    let mut peak = 0_f32;
+    while std::time::Instant::now() < until {
+        if let Some(block) = mic.read() {
+            let level = rms(&block);
+            peak = peak.max(level);
+            hits += u32::from(wake.receive(&crate::wake::normalized_block(&block, level)));
+            samples.extend(block);
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(6));
+        }
+    }
+    let peak_sample = samples
+        .iter()
+        .map(|x| x.unsigned_abs())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let gain = (22500. / f32::from(peak_sample)).clamp(1., 16.);
+    for s in &mut samples {
+        *s = (f32::from(*s) * gain) as i16;
+    }
+    println!(
+        "Input {} RMS peak {peak:.4}, {hits} neural wake matches",
+        selection()
+    );
+    for (index, clip) in samples.chunks(4 * 16000).enumerate() {
+        if rms(clip) < 0.002 {
+            continue;
+        }
+        for grammar in [true, false] {
+            let words = decoder.decode(clip, grammar);
+            let summary = match words {
+                Ok(words) => {
+                    let words = words.to_lowercase();
+                    format!(
+                        "wake={}, time={}, words={}",
+                        words.contains("jarvis"),
+                        words.contains("time"),
+                        words.split_whitespace().count()
+                    )
+                }
+                Err(error) => format!("error {error}"),
+            };
+            println!("Clip {} grammar={grammar} {summary}", index + 1);
+        }
+    }
 }

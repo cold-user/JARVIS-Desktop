@@ -29,6 +29,7 @@ enum Message {
     Record(bool),
     Stop,
     ClearSnap,
+    ReloadMic,
     Exit,
 }
 impl Service {
@@ -83,6 +84,7 @@ impl Service {
             }
             "record" => Message::Record(value == true),
             "snap_used" => Message::ClearSnap,
+            "reload_mic" => Message::ReloadMic,
             _ => return Ok(()),
         };
         if self.tx.send(msg).is_err() {
@@ -100,25 +102,44 @@ impl Drop for Service {
     }
 }
 fn wake_text(text: &str) -> Option<&str> {
-    let trim = |c: char| c.is_whitespace() || ",.!?:-".contains(c);
-    let s = text.trim_matches(trim);
-    for wake in [
-        "hey jarvis",
-        "hello jarvis",
-        "hi jarvis",
-        "yo jarvis",
-        "jarvis",
-    ] {
-        if s.get(..wake.len())
-            .is_some_and(|p| p.eq_ignore_ascii_case(wake))
-        {
-            let tail = &s[wake.len()..];
-            if tail.chars().next().is_none_or(trim) {
-                return Some(tail.trim_matches(trim));
-            }
+    let separator = |c: char| c.is_whitespace() || ",.!?:-—‘’“”".contains(c);
+    fn split(text: &str, separator: impl Fn(char) -> bool + Copy) -> (&str, &str) {
+        let text = text.trim_start_matches(separator);
+        let boundary = text.find(separator).unwrap_or(text.len());
+        (
+            &text[..boundary],
+            text[boundary..].trim_start_matches(separator),
+        )
+    }
+    let (first, rest) = split(text, separator);
+    if first.eq_ignore_ascii_case("jarvis") {
+        return Some(rest.trim_end_matches(separator));
+    }
+    if ["hey", "hello", "hi", "yo"]
+        .iter()
+        .any(|greeting| first.eq_ignore_ascii_case(greeting))
+    {
+        let (name, command) = split(rest, separator);
+        if name.eq_ignore_ascii_case("jarvis") {
+            return Some(command.trim_end_matches(separator));
         }
     }
     None
+}
+
+fn trace_voice(message: impl std::fmt::Display) {
+    use std::io::Write;
+    if std::env::var_os("JARVIS_VOICE_TRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    let trace = crate::desktop::view_request_path().with_file_name("voice-trace.txt");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(trace)
+    {
+        let _ = writeln!(file, "{message}");
+    }
 }
 #[derive(Default)]
 struct Capture {
@@ -133,7 +154,7 @@ struct Capture {
 impl Capture {
     fn push(&mut self, block: Block, level: f32, threshold: f32) -> bool {
         if self.pending.is_empty() && self.manual.is_none() && level < threshold {
-            if self.prefix.len() >= 10 {
+            if self.prefix.len() >= 18 {
                 self.prefix.pop_front();
             }
             self.prefix.push_back(block);
@@ -149,7 +170,15 @@ impl Capture {
         } else {
             self.silence += 1
         }
-        self.pending.len() >= 240000 || self.silence >= if self.voiced == 0 { 125 } else { 10 }
+        self.pending.len() >= 240000
+            || self.silence
+                >= if self.voiced == 0 {
+                    125
+                } else if self.heard_wake || self.manual.is_some() {
+                    10
+                } else {
+                    13
+                }
     }
 }
 fn audio_loop(
@@ -160,8 +189,15 @@ fn audio_loop(
     let _com = Apartment::init()?;
     let voice = Voice::new(core.clone()).ok();
     let decoder = Decoder::new().ok();
+    let english = crate::english_asr::Whisper::new(&crate::folder().join("Voice")).ok();
+    trace_voice(format_args!(
+        "input={} whisper={} sapi={}",
+        crate::microphone::selection(),
+        english.is_some(),
+        decoder.is_some()
+    ));
     let mut spotter = crate::wake::Spotter::new(&crate::folder().join("Voice")).ok();
-    if decoder.is_none() {
+    if decoder.is_none() && english.is_none() {
         core.emit(
             "notice",
             "Install Windows English speech recognition. Press F1 for text.",
@@ -186,13 +222,31 @@ fn audio_loop(
     let mut echo = Instant::now();
     let mut playing = false;
     let mut take = Capture::default();
-    let mut noise = 0.003f32;
+    let mut noise = 0.0015f32;
     loop {
         let mut force = false;
         while let Ok(msg) = rx.try_recv() {
             match msg {
                 Message::Exit => return Ok(()),
                 Message::ClearSnap => take.detector.clear_pair(),
+                Message::ReloadMic => {
+                    mic = None;
+                    if wake {
+                        mic = Mic::open().ok();
+                        if mic.is_none() {
+                            core.emit(
+                                "notice",
+                                "Microphone unavailable. Choose another input in Quick Setup.",
+                            );
+                        }
+                    }
+                    if let Some(spotter) = &mut spotter {
+                        spotter.reset();
+                    }
+                    take = Capture::default();
+                    listen = Instant::now();
+                    noise = 0.0015;
+                }
                 Message::Speak(text) => {
                     if !text.is_empty() {
                         queue.push_back(text);
@@ -228,7 +282,7 @@ fn audio_loop(
                     if mic.is_none() {
                         mic = Mic::open().ok()
                     }
-                    if mic.is_none() || decoder.is_none() {
+                    if mic.is_none() || (decoder.is_none() && english.is_none()) {
                         core.emit("notice", "Check microphone and English speech settings.");
                         continue;
                     }
@@ -271,6 +325,17 @@ fn audio_loop(
                 continue;
             }
             let level = rms(&pcm);
+            if level > 0.0007 || take.manual.is_some() {
+                let (low, high): (Vec<_>, Vec<_>) = pcm
+                    .chunks_exact(80)
+                    .map(|samples| {
+                        let min = samples.iter().copied().min().unwrap_or(0);
+                        let max = samples.iter().copied().max().unwrap_or(0);
+                        (f32::from(min) / 32768., f32::from(max) / 32768.)
+                    })
+                    .unzip();
+                core.emit("audio_level", json!(["Microphone", level, low, high]));
+            }
             if wake && take.manual.is_none() {
                 let mut clap = false;
                 for (i, b) in pcm.chunks_exact(80).enumerate() {
@@ -298,40 +363,41 @@ fn audio_loop(
                     continue;
                 }
             }
-            if decoder.is_none() {
+            if decoder.is_none() && english.is_none() {
                 continue;
             }
             if wake
                 && take.manual.is_none()
                 && let Some(spotter) = &mut spotter
-                && spotter.receive(&pcm)
+                && spotter.receive(&crate::wake::normalized_block(&pcm, level))
                 && take.pending.len() < 26000
             {
                 take.heard_wake = true;
                 core.emit("notice", "Listening");
             }
-            let threshold = (noise * 1.8).max(0.0025);
+            let start_threshold = (noise * 1.8).clamp(0.0015, 0.006);
+            let threshold = if take.pending.is_empty() {
+                start_threshold
+            } else {
+                (start_threshold * 0.55).max(0.0012)
+            };
             if level < threshold && take.pending.is_empty() {
-                noise = 0.97 * noise + 0.03 * level.min(0.012);
-            }
-            if take.manual.is_some() {
-                core.emit(
-                    "audio_level",
-                    json!(["Microphone", level, [-level], [level]]),
-                );
+                noise = 0.97 * noise + 0.03 * level.min(0.0033);
             }
             end = take.push(pcm, level, threshold);
+            if end {
+                break;
+            }
         }
         if end {
             let mut input = std::mem::take(&mut take);
+            let capture_started = Instant::now();
             if input.manual.is_some() {
                 core.emit("transcribing", "");
             }
             let serial = epoch.load(Ordering::SeqCst);
             let mut words = String::new();
-            if input.voiced >= 2
-                && let Some(engine) = &decoder
-            {
+            if input.voiced >= 2 {
                 let peak = input
                     .pending
                     .iter()
@@ -339,18 +405,28 @@ fn audio_loop(
                     .max()
                     .unwrap_or(1)
                     .max(1);
-                let gain = (22500. / peak as f32).clamp(1., 5.);
+                let gain = (22500. / peak as f32).clamp(1., 12.);
                 for x in &mut input.pending {
                     *x = (*x as f32 * gain) as i16;
                 }
                 let can_follow_up = Instant::now() <= listen;
-                let decoded = if input.manual.is_none() && !can_follow_up && !input.heard_wake {
-                    match engine.decode(&input.pending, true) {
-                        Ok(phrase) if wake_text(&phrase).is_some() => Ok(phrase),
-                        _ => engine.decode(&input.pending, false),
+                let decode_windows = || -> crate::speech::Result<String> {
+                    let engine = decoder.as_ref().ok_or("Windows recognizer unavailable")?;
+                    if input.manual.is_none() && !can_follow_up {
+                        if let Ok(phrase) = engine.decode(&input.pending, true)
+                            && wake_text(&phrase).is_some()
+                        {
+                            return Ok(phrase);
+                        }
                     }
-                } else {
                     engine.decode(&input.pending, false)
+                };
+                let decoded = if let Some(whisper) = &english {
+                    whisper
+                        .transcribe(&input.pending)
+                        .or_else(|_| decode_windows())
+                } else {
+                    decode_windows()
                 };
                 match decoded {
                     Ok(s) => words = s,
@@ -363,6 +439,19 @@ fn audio_loop(
             if input.manual.is_some() {
                 core.emit("voice_ready", "");
             }
+            trace_voice(format_args!(
+                "capture_ms={} voiced_blocks={} rms={:.4} noise={:.4} neural_wake={} words={} contains_name={} matched_prefix={} command_detected={} decode_ms={}",
+                input.pending.len() / 16,
+                input.voiced,
+                rms(&input.pending),
+                noise,
+                input.heard_wake,
+                words.split_whitespace().count(),
+                words.to_ascii_lowercase().contains("jarvis"),
+                wake_text(&words).is_some(),
+                wake_text(&words).is_some_and(|s| !s.is_empty()),
+                capture_started.elapsed().as_millis()
+            ));
             if serial != epoch.load(Ordering::SeqCst) {
                 continue;
             }
@@ -389,6 +478,7 @@ fn audio_loop(
                 continue;
             }
             listen = Instant::now();
+            trace_voice("command submitted");
             core.submit(&words);
         }
         thread::sleep(Duration::from_millis(if mic.is_some() { 10 } else { 55 }));
@@ -401,6 +491,11 @@ fn wake_guard() {
         Some("track my hand")
     );
     assert_eq!(wake_text("Hello Jarvis"), Some(""));
+    assert_eq!(
+        wake_text("Hey, Jarvis. What time is it?"),
+        Some("What time is it")
+    );
+    assert_eq!(wake_text("Tell me, hey Jarvis"), None);
     assert_eq!(wake_text("Tell Jarvis to click"), None);
     assert_eq!(wake_text("Jarvison open calculator"), None);
 }
@@ -410,7 +505,7 @@ fn speech_end() {
     for _ in 0..5 {
         assert!(!c.push([0; 640], 0.1, 0.008))
     }
-    for _ in 0..9 {
+    for _ in 0..12 {
         assert!(!c.push([0; 640], 0., 0.008))
     }
     assert!(c.push([0; 640], 0., 0.008));

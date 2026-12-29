@@ -15,15 +15,25 @@ pub enum Tier {
     Standard,
     Pro,
     High,
+    Smol,
+    Phi,
+    Qwen4,
+    Qwen8,
     Ultra,
+    Abliterated,
 }
 impl Tier {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 10] = [
         Self::Lite,
         Self::Standard,
         Self::Pro,
         Self::High,
+        Self::Smol,
+        Self::Phi,
+        Self::Qwen4,
+        Self::Qwen8,
         Self::Ultra,
+        Self::Abliterated,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -31,6 +41,11 @@ impl Tier {
             Self::Standard => "Standard · Gemma 3 4B · 2.5 GB",
             Self::Pro => "Pro · Ministral 3 8B · 5.2 GB",
             Self::High => "10 GB VRAM / 32 GB RAM · Gemma 3 12B · 7.3 GB",
+            Self::Smol => "SmolLM2 1.7B · 1.1 GB",
+            Self::Phi => "Phi 3.5 Mini 3.8B · 2.4 GB",
+            Self::Qwen4 => "Qwen3 4B · 2.5 GB",
+            Self::Qwen8 => "Qwen3 8B · 5.0 GB",
+            Self::Abliterated => "Uncensored · Qwen2.5 3B · 1.6 GB · At your own risk",
             Self::Ultra => "24 GB VRAM / 64 GB RAM · GPT-OSS 20B · 12.1 GB",
         }
     }
@@ -40,7 +55,12 @@ impl Tier {
             Self::Standard => "standard",
             Self::Pro => "pro",
             Self::High => "high",
+            Self::Smol => "smol",
+            Self::Phi => "phi",
+            Self::Qwen4 => "qwen4",
+            Self::Qwen8 => "qwen8",
             Self::Ultra => "ultra",
+            Self::Abliterated => "abliterated",
         }
     }
     fn file(self) -> &'static str {
@@ -49,6 +69,11 @@ impl Tier {
             Self::Standard => "gemma-3-4b-it-Q4_K_M.gguf",
             Self::Pro => "mistralai_Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
             Self::High => "gemma-3-12b-it-Q4_K_M.gguf",
+            Self::Smol => "SmolLM2-1.7B-Instruct-Q4_K_M.gguf",
+            Self::Phi => "Phi-3.5-mini-instruct-Q4_K_M.gguf",
+            Self::Qwen4 => "Qwen3-4B-Q4_K_M.gguf",
+            Self::Qwen8 => "Qwen3-8B-Q4_K_M.gguf",
+            Self::Abliterated => "Qwen2.5-3B-Instruct-abliterated-Q3_K_M.gguf",
             Self::Ultra => "gpt-oss-20b-MXFP4.gguf",
         }
     }
@@ -69,6 +94,31 @@ impl Tier {
                 "https://huggingface.co/ggml-org/gemma-3-12b-it-GGUF/resolve/ec0cbabd8dbff316f659876a50202295c3c4a314/gemma-3-12b-it-Q4_K_M.gguf",
                 "7bb69bff3f48a7b642355d64a90e481182a7794707b3133890646b1efa778ff5",
                 7300574976,
+            )),
+            Self::Smol => Some((
+                "https://huggingface.co/bartowski/SmolLM2-1.7B-Instruct-GGUF/resolve/1f03464768bfcc0319fc50da8ff5fb20b6417ba2/SmolLM2-1.7B-Instruct-Q4_K_M.gguf",
+                "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7",
+                1055609824,
+            )),
+            Self::Phi => Some((
+                "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/6d70da17e749a471ccb62ade694486011a75cda3/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+                "e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5",
+                2393232672,
+            )),
+            Self::Qwen4 => Some((
+                "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
+                "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+                2497280256,
+            )),
+            Self::Qwen8 => Some((
+                "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
+                "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+                5027783488,
+            )),
+            Self::Abliterated => Some((
+                "https://huggingface.co/tensorblock/Qwen2.5-3B-Instruct-abliterated-GGUF/resolve/574cf57acf9ca2a56ec7e62e3bd974a413881745/Qwen2.5-3B-Instruct-abliterated-Q3_K_M.gguf",
+                "2c5f9a121ae6695208e300c16acca303669afa4e18812061164dca9c97071b12",
+                1590475744,
             )),
             Self::Ultra => Some((
                 "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf",
@@ -117,7 +167,12 @@ pub fn active() -> (Tier, Engine) {
         Some("standard") => Tier::Standard,
         Some("pro") => Tier::Pro,
         Some("high") => Tier::High,
+        Some("smol") => Tier::Smol,
+        Some("phi") => Tier::Phi,
+        Some("qwen4") => Tier::Qwen4,
+        Some("qwen8") => Tier::Qwen8,
         Some("ultra") => Tier::Ultra,
+        Some("abliterated") => Tier::Abliterated,
         _ => Tier::Lite,
     };
     let engine = match fields.next() {

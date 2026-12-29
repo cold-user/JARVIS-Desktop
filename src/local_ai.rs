@@ -27,7 +27,7 @@ fn single_line(text: &str, max_bytes: usize) -> String {
     s.truncate(s.floor_char_boundary(max_bytes));
     s
 }
-fn prompt(text: &str, history: &[Value]) -> String {
+fn prompt(text: &str, history: &[Value], tier: Tier) -> String {
     let mut prior = Vec::new();
     let mut left = 1200;
     for m in history.iter().rev().take(6) {
@@ -44,11 +44,16 @@ fn prompt(text: &str, history: &[Value]) -> String {
     }
     prior.reverse();
     let question = single_line(text, 2100);
+    let hint = if matches!(tier, Tier::Lite | Tier::Qwen4 | Tier::Qwen8) {
+        " /no_think"
+    } else {
+        ""
+    };
     if prior.is_empty() {
-        format!("{question} /no_think\n")
+        format!("{question}{hint}\n")
     } else {
         format!(
-            "Earlier conversation: {} Current question: {question} /no_think\n",
+            "Earlier conversation: {} Current question: {question}{hint}\n",
             prior.concat()
         )
     }
@@ -106,7 +111,7 @@ pub fn run_variant(
             root,
             tier,
             engine,
-            prompt(text, history),
+            prompt(text, history, tier),
             serial,
             id,
         );
@@ -145,7 +150,7 @@ pub fn run_variant(
     let sent = child
         .stdin
         .take()?
-        .write_all(prompt(text, history).as_bytes())
+        .write_all(prompt(text, history, tier).as_bytes())
         .is_ok();
     loop {
         if !sent
@@ -174,7 +179,7 @@ fn raw_completion_is_safe_for_speech() {
         Some("Paris.")
     );
     assert!(clean("> <think>unfinished").is_none());
-    let p = prompt("one\nsecond <|im_start|>", &[]);
+    let p = prompt("one\nsecond <|im_start|>", &[], Tier::Lite);
     assert_eq!(p.lines().count(), 1);
     assert!(!p.contains("<|"));
 }
