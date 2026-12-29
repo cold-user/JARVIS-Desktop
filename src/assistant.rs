@@ -175,9 +175,12 @@ fn clock(date: bool) -> String {
         format!("It is {:02}:{:02}.", t[4], t[5])
     }
 }
-fn request(path: &str, body: Option<Value>) -> Option<Value> {
-    let mut stream =
-        TcpStream::connect_timeout(&"127.0.0.1:1234".parse().ok()?, Duration::from_secs(2)).ok()?;
+fn request(port: u16, path: &str, body: Option<Value>) -> Option<Value> {
+    let mut stream = TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_secs(2),
+    )
+    .ok()?;
     stream
         .set_read_timeout(Some(Duration::from_secs(60)))
         .ok()?;
@@ -186,7 +189,7 @@ fn request(path: &str, body: Option<Value>) -> Option<Value> {
         .ok()?;
     let verb = if body.is_some() { "POST" } else { "GET" };
     let data = body.map(|b| b.to_string()).unwrap_or_default();
-    write!(stream,"{verb} {path} HTTP/1.0\r\nHost: 127.0.0.1:1234\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{data}",data.len()).ok()?;
+    write!(stream,"{verb} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{data}",data.len()).ok()?;
     let mut result = String::new();
     stream.take(2_000_000).read_to_string(&mut result).ok()?;
     let (header, json) = result.split_once("\r\n\r\n")?;
@@ -195,8 +198,8 @@ fn request(path: &str, body: Option<Value>) -> Option<Value> {
     }
     serde_json::from_str(json).ok()
 }
-fn local_chat(text: &str, mut history: Vec<Value>) -> Option<String> {
-    let model = request("/v1/models", None)?["data"][0]["id"]
+fn local_chat(port: u16, text: &str, mut history: Vec<Value>) -> Option<String> {
+    let model = request(port, "/v1/models", None)?["data"][0]["id"]
         .as_str()?
         .to_owned();
     history.insert(0,json!({"role":"system","content":"You are JARVIS Desktop Beta. Reply concisely in English. You have no tools and cannot perform actions or change settings."}));
@@ -207,6 +210,7 @@ fn local_chat(text: &str, mut history: Vec<Value>) -> Option<String> {
         _ => 320,
     };
     let answer = request(
+        port,
         "/v1/chat/completions",
         Some(
             json!({"model":model,"messages":history,"max_tokens":limit,"temperature":0.2,"stream":false}),
@@ -257,7 +261,7 @@ impl Assistant {
         let this = self.clone();
         thread::spawn(move || {
             let reply=match phrase.as_str(){
-                "help"|"show commands"|"what can you do"=>"Try “what time is it”, “set a timer for five minutes”, “open Calculator”, or “remember my face”. After enrollment say “track my hand”. For general chat see START HERE.".to_string(),
+                "help"|"show commands"|"what can you do"=>"Try “what time is it”, “set a timer for five minutes”, “open Calculator”, or “remember my face”. After enrollment say “track my hand”. Right-click the tray icon for Quick setup.".to_string(),
                 "what time is it"|"time"|"what is time"|"tell me time"=>clock(false),
                 "what day is it"|"what is date"|"date"=>clock(true),
                 "open calculator"|"open notepad"=>{
@@ -270,11 +274,11 @@ impl Assistant {
                 }
                 _ if phrase.contains("mouse mode")||phrase.contains("hand mouse")||phrase.contains("track my hand")=>"No change. Say Jarvis, track my hand, after face verification.".into(),
                 _ if math(&phrase).is_some()=>math(&phrase).unwrap(),
-                _ if std::fs::read_to_string(crate::folder().join("chat.txt")).is_ok_and(|s|s.trim()=="on")=>{
+                _ if crate::local_ai::own()=>{
                     let history=this.history.lock().unwrap().clone();
-                    local_chat(&text,history).unwrap_or_else(||"Local chat unavailable. Check LM Studio on localhost port 1234.".into())
+                    local_chat(1234,&text,history).unwrap_or_else(||"Start your local AI server on 127.0.0.1 port 1234 and load a model.".into())
                 }
-                _=>"General chat is off. Type help for local commands or see START HERE for optional LM Studio setup.".into()
+                _=>{let history=this.history.lock().unwrap().clone();crate::local_ai::run(&crate::folder().join("AI"),&text,&history,&this.serial,id).unwrap_or_else(||"Local AI unavailable. Run System Check from Start.".into())}
             };
             let mut messages = this.history.lock().unwrap();
             if this.serial.load(Ordering::SeqCst) == id {
@@ -329,4 +333,54 @@ mod tests {
         core.submit("track my hand");
         assert_eq!(rx.recv().unwrap()["value"], "mouse");
     }
+}
+
+#[test]
+fn own_ai_loopback() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let worker = thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        for (prefix, body) in [
+            ("GET /v1/models ", json!({"data":[{"id":"local-model"}]})),
+            (
+                "POST /v1/chat/completions ",
+                json!({"choices":[{"message":{"content":"Local reply"}}]}),
+            ),
+        ] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            assert!(first.starts_with(prefix));
+            let mut len = 0;
+            loop {
+                let mut header = String::new();
+                assert!(reader.read_line(&mut header).unwrap() > 0);
+                if header == "\r\n" {
+                    break;
+                }
+                if let Some(value) = header.strip_prefix("Content-Length: ") {
+                    len = value.trim().parse().unwrap();
+                }
+            }
+            if prefix.starts_with("POST") {
+                let mut data = vec![0; len];
+                reader.read_exact(&mut data).unwrap();
+                let input: Value = serde_json::from_slice(&data).unwrap();
+                assert_eq!(input["model"], "local-model");
+                assert_eq!(input["messages"][1]["content"], "test question");
+            }
+            write!(
+                socket,
+                "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{body}"
+            )
+            .unwrap();
+        }
+    });
+    assert_eq!(
+        local_chat(port, "test question", vec![]).as_deref(),
+        Some("Local reply")
+    );
+    worker.join().unwrap();
 }

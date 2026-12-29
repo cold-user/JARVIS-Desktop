@@ -1,6 +1,6 @@
 [package]
 name = "jarvis-desktop"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 edition = "2024"
 default-run = "jarvis-desktop"
 
@@ -9,7 +9,7 @@ eframe = { version = "0.34", default-features = false, features = ["default_font
 global-hotkey = "0.7"
 serde_json = "1"
 tray-icon = { version = "0.21", default-features = false }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading","Win32_System_SystemInformation", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 
 windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_System_Ole","Win32_System_Variant","Win32_System_WinRT","Win32_Security_Cryptography","Win32_Media_Audio","Win32_Media_Speech","AI_MachineLearning","Foundation_Collections"] }
 windows-collections = "0.3.2"

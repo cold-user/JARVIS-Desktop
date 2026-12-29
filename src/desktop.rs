@@ -161,6 +161,7 @@ struct Tray {
     show: MenuItem,
     wake: MenuItem,
     exit: MenuItem,
+    setup: MenuItem,
     install_update: MenuItem,
 }
 
@@ -171,7 +172,8 @@ impl Tray {
         let wake = MenuItem::new("Turn wake listening off", true, None);
         let exit = MenuItem::new("Exit", true, None);
         let install_update = MenuItem::new("Install downloaded update", false, None);
-        menu.append_items(&[&show, &wake, &install_update, &exit])?;
+        let setup = MenuItem::new("Quick setup", true, None);
+        menu.append_items(&[&show, &setup, &wake, &install_update, &exit])?;
         let mut pixels = Vec::with_capacity(32 * 32 * 4);
         for y in 0..32 {
             for x in 0..32 {
@@ -196,6 +198,7 @@ impl Tray {
             show,
             wake,
             exit,
+            setup,
             install_update,
         })
     }
@@ -207,6 +210,8 @@ struct ChatMessage {
 }
 
 pub struct Desktop {
+    tour: Option<crate::walkthrough::Tour>,
+    starting: bool,
     repaint: egui::Context,
     service: Option<Service>,
     shortcuts: Option<GlobalHotKeyManager>,
@@ -249,30 +254,15 @@ pub struct Desktop {
 
 impl Desktop {
     pub fn new(cc: &eframe::CreationContext<'_>, args: Arguments) -> Self {
-        let mut status = "Connecting to local services".to_owned();
-        let service = if args.offline {
-            status = "Offline preview".into();
-            None
+        let starting = !args.offline && crate::walkthrough::Tour::needed();
+        let status = if args.offline {
+            "Offline preview"
         } else {
-            match Service::spawn(cc.egui_ctx.clone()) {
-                Ok(service) => Some(service),
-                Err(error) => {
-                    status = format!("Cannot start local services. {error}");
-                    None
-                }
-            }
-        };
+            "Connecting to local services"
+        }
+        .to_owned();
         let dictate = HotKey::new(Some(Modifiers::CONTROL), Code::KeyB);
         let talk = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyB);
-        let shortcuts = if args.offline {
-            None
-        } else {
-            GlobalHotKeyManager::new().ok().and_then(|manager| {
-                manager.register_all(&[talk, dictate]).ok()?;
-                Some(manager)
-            })
-        };
-        let tray = (!args.offline).then(Tray::new).and_then(Result::ok);
         let mut visuals = egui::Visuals::dark();
         visuals.override_text_color = Some(WHITE);
         visuals.extreme_bg_color = CARD;
@@ -288,16 +278,14 @@ impl Desktop {
         let reactor = Reactor::new(cc);
         let mut desktop = Self {
             repaint: cc.egui_ctx.clone(),
-            service,
-            shortcuts,
+            starting,
+            tour: starting.then(crate::walkthrough::Tour::new),
+            service: None,
+            shortcuts: None,
             talk,
             dictate,
-            tray,
-            update: if args.offline {
-                None
-            } else {
-                crate::update::start(cc.egui_ctx.clone())
-            },
+            tray: None,
+            update: None,
             downloaded_update: None,
             wake: true,
             ready: false,
@@ -331,23 +319,42 @@ impl Desktop {
             request_started: None,
             task: None,
         };
-        if !args.offline && desktop.shortcuts.is_none() {
-            desktop.log("Global hotkeys could not be registered");
+        if !starting && !args.offline {
+            desktop.begin();
         }
-        if !args.offline && desktop.guide.is_none() {
+        desktop
+    }
+    fn begin(&mut self) {
+        self.starting = false;
+        self.service = match Service::spawn(self.repaint.clone()) {
+            Ok(service) => Some(service),
+            Err(error) => {
+                self.log(format!("Cannot start services. {error}"));
+                None
+            }
+        };
+        self.shortcuts = GlobalHotKeyManager::new().ok().and_then(|manager| {
+            manager.register_all(&[self.talk, self.dictate]).ok()?;
+            Some(manager)
+        });
+        self.tray = Tray::new().ok();
+        self.update = crate::update::start(self.repaint.clone());
+        if self.shortcuts.is_none() {
+            self.log("Global hotkeys could not be registered");
+        }
+        if self.guide.is_none() {
             if view_request_path()
                 .with_file_name("Hands")
                 .join("owner.dpapi")
                 .exists()
             {
-                desktop.camera_command("on");
+                self.camera_command("on");
             } else {
-                desktop.show_chat = true;
-                desktop.chat_message(false,"Welcome to JARVIS Beta. Say Hey Jarvis, what time is it? Type help for more commands. To enable gestures, sit alone and say Jarvis, remember my face. This saves an encrypted face reference on this PC.");
-                desktop.status = "Say Jarvis, remember my face to activate camera controls".into();
+                self.show_chat = true;
+                self.chat_message(false,"Welcome to JARVIS Beta. Say Hey Jarvis, what time is it? Type help for more commands. To enable gestures, sit alone and say Jarvis, remember my face. This saves an encrypted face reference on this PC.");
+                self.status = "Say Jarvis, remember my face to activate camera controls".into();
             }
         }
-        desktop
     }
 
     fn send(&mut self, kind: &str, value: Value) {
@@ -1317,7 +1324,7 @@ impl Desktop {
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 } else if event.id == *tray.install_update.id() {
                     if let Some(installer) = &self.downloaded_update {
-                        match std::process::Command::new(installer).spawn() {
+                        match crate::update::launch(installer) {
                             Ok(_) => {
                                 self.exiting = true;
                                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -1327,6 +1334,9 @@ impl Desktop {
                             }
                         }
                     }
+                } else if event.id == *tray.setup.id() {
+                    self.reveal();
+                    self.tour = Some(crate::walkthrough::Tour::new());
                 } else if event.id == *tray.show.id() {
                     self.open_view();
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -1381,6 +1391,9 @@ impl eframe::App for Desktop {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Keep launch requests, service events and hotkeys responsive even
         // when eframe has no visible viewport to paint.
+        if self.starting {
+            return;
+        }
         self.poll(ctx);
         self.pump_mouse();
         ctx.request_repaint_after(Duration::from_millis(if self.mouse_until.is_some() {
@@ -1392,6 +1405,28 @@ impl eframe::App for Desktop {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.tour.is_some() {
+            if ctx.input(|i| i.viewport().close_requested()) && self.starting {
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if self.starting {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                } else {
+                    self.tour = None;
+                }
+                return;
+            }
+            if self.tour.as_mut().unwrap().show(ui) {
+                self.tour = None;
+                if self.starting {
+                    self.begin();
+                } else {
+                    self.update = crate::update::start(ctx.clone());
+                }
+            }
+            return;
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.exiting && !self.offline {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.hide();

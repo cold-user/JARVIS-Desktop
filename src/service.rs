@@ -93,6 +93,7 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
+        self.core.cancel(false);
         self.epoch.fetch_add(1, Ordering::SeqCst);
         let _ = self.tx.send(Message::Exit);
     }

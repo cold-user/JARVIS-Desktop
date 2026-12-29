@@ -1,4 +1,4 @@
-JARVIS Desktop Beta 2 | Snowfall Studios
+JARVIS Desktop Beta 4 | Snowfall Studios
 Preserve the accompanying notices and licenses.
 Rust dependency inventory and available license texts in Rust notices.txt.
 Windows Speech and Windows ML are provided by the operating system.
@@ -9,3 +9,9 @@ OpenCV Zoo SFace model
 https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface
 File hashes are included in Data/checksums.txt of the binary distributions.
 No endorsement by upstream projects is implied.
+
+Optional offline chat includes Qwen3-0.6B-Q8_0 by Qwen (Apache 2.0).
+https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a
+llama.cpp b13799 for Windows x64 CPU (MIT) and LLVM OpenMP.
+https://github.com/ggml-org/llama.cpp/releases/tag/b13799
+See Data\AI\LICENSE, LICENSE-llama.txt and LICENSE-LLVM-OpenMP when installed.

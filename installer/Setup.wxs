@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="JARVIS Desktop Beta" Manufacturer="Snowfall Studios" Language="1033"
+           Version="0.1.4" UpgradeCode="{C38831CF-5E74-4BB9-B8FD-04A129C632D8}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" />
+    <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="no"
+                  DowngradeErrorMessage="A newer version of JARVIS Desktop is installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip" MaximumUncompressedMediaSize="1400" />
+    <Property Id="ARPPRODUCTICON" Value="JarvisIcon" />
+    <Icon Id="JarvisIcon" SourceFile="$(var.Payload)\JARVIS Beta.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/cold-user/JARVIS-Desktop" />
+    <Property Id="PROVIDER" Value="bundled" Secure="yes" />
+    <Property Id="PREVIOUSAI" Secure="yes">
+      <RegistrySearch Id="CurrentAI" Root="HKCU" Key="Software\Snowfall Studios\JARVIS Desktop Beta" Name="Provider" Type="raw" Win64="yes"/>
+    </Property>
+    <SetProperty Id="PROVIDER" Value="[PREVIOUSAI]" After="AppSearch" Sequence="first">PREVIOUSAI AND NOT OVERRIDEAI</SetProperty>
+    <Condition Message="Windows 10 or later (64-bit) is required.">Installed OR (VersionNT64 AND VersionNT &gt;= 603)</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+
+          <Directory Id="INSTALLDIR" Name="JARVIS Desktop Beta App">
+            <Directory Id="DataFolder" Name="Data">
+              <Directory Id="ModelsFolder" Name="models"/>
+              <Directory Id="AiFolder" Name="AI"/>
+            </Directory>
+          </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="MenuDir" Name="JARVIS Desktop">
+          <Component Id="StartMenu" Guid="{34BA38D3-7F6B-4A82-A240-B9B25C7C4AFB}" Win64="yes">
+            <Shortcut Id="LaunchApp" Name="JARVIS Desktop" Target="[INSTALLDIR]JARVIS Beta.exe" WorkingDirectory="INSTALLDIR"/>
+            <Shortcut Id="RunCheck" Name="JARVIS System Check" Target="[INSTALLDIR]System Check.exe" WorkingDirectory="INSTALLDIR"/>
+            <RemoveFolder Id="RemoveMenu" On="uninstall"/>
+            <RegistryValue Root="HKCU" Key="Software\Snowfall Studios\JARVIS Desktop Beta"
+                           Name="Provider" Type="string" Value="[PROVIDER]" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <?include Files.wxi ?>
+    <Feature Id="Desktop" Title="JARVIS Desktop" Level="1" Absent="disallow">
+      <ComponentRef Id="StartMenu"/>
+      <ComponentRef Id="App"/>
+      <ComponentRef Id="Data"/>
+      <ComponentRef Id="Models"/>
+      <ComponentRef Id="Ai"/>
+      <ComponentRef Id="Own"/>
+    </Feature>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open JARVIS and start quick setup"/>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
+    <Property Id="WixShellExecTarget" Value="[#AppExe]"/>
+    <CustomAction Id="LaunchJarvis" BinaryKey="WixCA" DllEntry="WixShellExec" Execute="immediate" Impersonate="yes" Return="ignore"/>
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9"/>
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12"/>
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="10" Bold="yes"/>
+      <TextStyle Id="Heading" FaceName="Segoe UI" Size="16" Bold="yes"/>
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
+      <Dialog Id="ChooseAI" Width="380" Height="268" Title="JARVIS Desktop Setup">
+        <Control Id="Title" Type="Text" X="19" Y="14" Width="350" Height="29" Transparent="yes" NoPrefix="yes" Text="{\Heading}Set up JARVIS"/>
+        <Control Id="Sub" Type="Text" X="20" Y="47" Width="340" Height="29" Text="JARVIS adjusts to your hardware automatically. Choose which AI will answer your questions."/>
+        <Control Id="Options" Type="RadioButtonGroup" X="20" Y="82" Width="340" Height="93" Property="PROVIDER">
+          <RadioButtonGroup Property="PROVIDER">
+            <RadioButton Value="bundled" X="0" Y="0" Width="336" Height="18" Text="Install JARVIS AI (recommended)"/>
+            <RadioButton Value="own" X="0" Y="52" Width="336" Height="18" Text="Use my own local AI"/>
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="BundledHint" Type="Text" X="33" Y="102" Width="325" Height="25" Text="Includes Qwen3 0.6B for offline chat. No account or extra download needed."/>
+        <Control Id="OwnHint" Type="Text" X="33" Y="154" Width="325" Height="32" Text="Skip the bundled AI. Use a local OpenAI-compatible server such as LM Studio on 127.0.0.1 port 1234."/>
+        <Control Id="Foot" Type="Text" X="20" Y="199" Width="340" Height="17" Text="Setup installs JARVIS for your Windows account only."/>
+        <Control Id="Bar" Type="Line" X="0" Y="221" Width="380" Height="1"/>
+        <Control Id="Go" Type="PushButton" X="208" Y="233" Width="74" Height="23" Default="yes" Text="&amp;Install">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="289" Y="233" Width="74" Height="23" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+      </Dialog>
+      <DialogRef Id="ProgressDlg"/>
+      <DialogRef Id="FatalError"/>
+      <DialogRef Id="UserExit"/>
+      <DialogRef Id="ExitDialog"/>
+      <DialogRef Id="FilesInUse"/>
+      <DialogRef Id="MsiRMFilesInUse"/>
+      <DialogRef Id="ErrorDlg"/>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchJarvis" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+      <InstallUISequence>
+        <Show Dialog="ChooseAI" Before="CostInitialize">NOT Installed</Show>
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common"/>
+  </Product>
+</Wix>

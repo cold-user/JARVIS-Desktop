@@ -6,7 +6,11 @@ use std::{
 fn check() -> Result<(), Box<dyn std::error::Error>> {
     let exe = std::env::current_exe()?;
     let root = exe.parent().unwrap();
-    for line in std::fs::read_to_string(root.join("Data/checksums.txt"))?.lines() {
+    let mut list = std::fs::read_to_string(root.join("Data/checksums.txt"))?;
+    if !root.join("Data/chat.txt").is_file() {
+        list.push_str(&std::fs::read_to_string(root.join("Data/AI/files.txt"))?);
+    }
+    for line in list.lines() {
         let (hash, path) = line.split_once("  ").ok_or("Malformed checksum")?;
         let mut file = std::fs::File::open(root.join(path))?;
         let mut digest = Sha256::new();
@@ -42,7 +46,9 @@ fn main() {
     let result = check();
     match &result {
         Ok(()) => println!("Passed. For a live test start JARVIS Beta.exe."),
-        Err(e) => println!("Check failed. {e}. See START HERE.txt."),
+        Err(e) => println!(
+            "Check failed. {e}. Check your Windows English speech pack or repair JARVIS from Installed apps."
+        ),
     }
     if !std::env::args_os().any(|a| a == "--batch") {
         print!("Press Enter to close.");

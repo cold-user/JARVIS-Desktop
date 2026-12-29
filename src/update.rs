@@ -88,8 +88,8 @@ fn digest(path: &Path) -> Result<String> {
         .collect())
 }
 
-fn check(repo: &str, edition: &str, cache: &Path, installed_tag: &str) -> Result<Option<PathBuf>> {
-    if !valid_repo(repo) || !matches!(edition, "Lite" | "Standard" | "Pro") {
+fn check(repo: &str, cache: &Path, installed_tag: &str) -> Result<Option<PathBuf>> {
+    if !valid_repo(repo) {
         return Err("Invalid update channel".into());
     }
     let releases = curl(
@@ -108,17 +108,14 @@ fn check(repo: &str, edition: &str, cache: &Path, installed_tag: &str) -> Result
             }
             let tag = release["tag_name"].as_str()?;
             let number = version(tag)?;
-            let name = format!(
-                "JARVIS-{edition}-{}-win64-Setup.exe",
-                tag.strip_prefix('v')?
-            );
+            let name = "Setup.msi";
             let assets = release["assets"].as_array()?;
             let has = |name| {
                 assets
                     .iter()
                     .any(|asset| asset["name"].as_str() == Some(name))
             };
-            (number > current && has(&name) && has("SHA256SUMS.txt")).then_some((number, tag, name))
+            (number > current && has(name) && has("SHA256SUMS.txt")).then_some((number, tag, name))
         })
         .max_by_key(|(number, _, _)| *number)
     else {
@@ -140,7 +137,7 @@ fn check(repo: &str, edition: &str, cache: &Path, installed_tag: &str) -> Result
         })
         .ok_or("Missing installer checksum")?;
     fs::create_dir_all(cache)?;
-    let destination = cache.join(&name);
+    let destination = cache.join(format!("JARVIS-{tag}-Setup.msi"));
     if digest(&destination).is_ok_and(|hash| hash.eq_ignore_ascii_case(expected)) {
         return Ok(Some(destination));
     }
@@ -148,8 +145,8 @@ fn check(repo: &str, edition: &str, cache: &Path, installed_tag: &str) -> Result
     let download = (|| -> Result<()> {
         curl(
             &format!("{release_url}/{name}"),
-            "300",
-            "536870912",
+            "1800",
+            "2000000000",
             Some(&part),
         )?;
         if !digest(&part)?.eq_ignore_ascii_case(expected) {
@@ -181,7 +178,6 @@ pub fn start(ctx: eframe::egui::Context) -> Option<std::sync::mpsc::Receiver<Opt
         .spawn(move || {
             let result = check(
                 &repo,
-                crate::edition(),
                 &profile.with_file_name("Updates"),
                 concat!("v", env!("CARGO_PKG_VERSION")),
             );
@@ -202,24 +198,29 @@ fn versions_and_update_paths() {
 }
 
 #[test]
-#[ignore = "downloads the three published installers from GitHub"]
+#[ignore = "downloads the full MSI from GitHub"]
 fn published_release_update() {
     let repo = std::env::var("JARVIS_TEST_REPO").unwrap();
     let cache = std::env::temp_dir().join(format!("Jarvis-update-test-{}", std::process::id()));
-    for edition in ["Lite", "Standard", "Pro"] {
-        let path = check(&repo, edition, &cache, "v0.1.0-beta.2")
+    let path = check(&repo, &cache, "v0.1.0-beta.3").unwrap().unwrap();
+    assert_eq!(
+        path.file_name().unwrap(),
+        concat!("JARVIS-v", env!("CARGO_PKG_VERSION"), "-Setup.msi")
+    );
+    assert!(
+        check(&repo, &cache, concat!("v", env!("CARGO_PKG_VERSION")))
             .unwrap()
-            .unwrap();
-        assert_eq!(
-            path.file_name().unwrap(),
-            format!("JARVIS-{edition}-0.1.0-beta.3-win64-Setup.exe").as_str()
-        );
-        assert!(
-            check(&repo, edition, &cache, "v0.1.0-beta.3")
-                .unwrap()
-                .is_none()
-        );
-        fs::remove_file(path).unwrap();
-    }
+            .is_none()
+    );
+    fs::remove_file(path).unwrap();
     fs::remove_dir(cache).unwrap();
+}
+
+pub fn launch(path: &Path) -> std::io::Result<std::process::Child> {
+    let windows = std::env::var_os("SystemRoot")
+        .ok_or_else(|| std::io::Error::other("Missing Windows folder"))?;
+    Command::new(PathBuf::from(windows).join("System32/msiexec.exe"))
+        .arg("/i")
+        .arg(path)
+        .spawn()
 }

@@ -49,11 +49,38 @@ fn folder() -> std::path::PathBuf {
         .unwrap()
         .join("Data")
 }
+mod local_ai;
+mod walkthrough;
+fn profile(gib: u64, cpus: usize) -> &'static str {
+    if gib >= 30 && cpus >= 12 {
+        "Pro"
+    } else if gib >= 14 && cpus >= 8 {
+        "Standard"
+    } else {
+        "Lite"
+    }
+}
 fn edition() -> &'static str {
-    static EDITION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    EDITION
-        .get_or_init(|| std::fs::read_to_string(folder().join("edition.txt")).unwrap_or_default())
-        .trim()
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    static EDITION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    EDITION.get_or_init(|| {
+        let mut info: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        info.dwLength = std::mem::size_of_val(&info) as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut info) } == 0 {
+            return "Lite";
+        }
+        profile(
+            info.ullTotalPhys >> 30,
+            std::thread::available_parallelism().map_or(1, usize::from),
+        )
+    })
+}
+#[test]
+fn automatic_profile() {
+    assert_eq!(profile(7, 16), "Lite");
+    assert_eq!(profile(31, 4), "Lite");
+    assert_eq!(profile(15, 8), "Standard");
+    assert_eq!(profile(31, 16), "Pro");
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args_os().nth(1).is_some_and(|s| s == "--check") {
