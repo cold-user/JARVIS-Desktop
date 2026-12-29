@@ -1,0 +1,11 @@
+JARVIS Desktop Beta 2 | Snowfall Studios
+Preserve the accompanying notices and licenses.
+Rust dependency inventory and available license texts in Rust notices.txt.
+Windows Speech and Windows ML are provided by the operating system.
+Native MediaPipe Tasks and hand and face landmark models
+https://github.com/google-ai-edge/mediapipe
+See MediaPipe LICENSE.txt and MediaPipe NOTICE.txt.
+OpenCV Zoo SFace model
+https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface
+File hashes are included in Data/checksums.txt of the binary distributions.
+No endorsement by upstream projects is implied.

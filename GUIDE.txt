@@ -1,0 +1,114 @@
+JARVIS DESKTOP    /    0.1.0 BETA 3    /    WINDOWS x64
+Snowfall Studios
+
+QUICK START
+
+1. Download one Windows Setup.exe. Choose Standard if unsure.
+2. Run Setup and optionally select automatic update downloads.
+3. Open JARVIS from the Windows Start menu. Allow microphone access if you want voice.
+   No account, paid API or interpreter is required.
+4. Type "what is 8 plus 6" and press Enter. The answer should be 14.
+   Wait for voice startup, then say "Hey Jarvis, what time is it?"
+5. Optional camera setup. Sit alone in good light. Type or say
+   "Jarvis, remember my face". Keep still until the preview appears.
+   Future launches verify against the saved reference before showing video.
+
+CHOOSE ONE EDITION
+
+Lite       8 GB RAM    4 CPU threads    Integrated graphics
+Standard  16 GB RAM    8 CPU threads    Modern integrated or dedicated GPU
+Pro       32 GB RAM   12 CPU threads    Dedicated GPU recommended
+
+These are suggested starting points, not measured minimums. All editions need
+64-bit Windows 10/11, an x64 CPU with AVX2 recommended, an OpenGL 3.3 driver
+and about 500 MB free for download and extraction. Tested on Windows 11 x64.
+Use a default microphone, speakers and an English Windows voice and offline English speech recognizer for
+speech. A webcam is needed only for gestures. No NVIDIA card is required.
+
+All use Windows offline speech. In Windows Settings, install the English (US)
+speech language pack and select an English desktop voice and recognizer.
+Run System Check.exe before first use. Language pack setup may need internet.
+Lite uses 1 tracking thread, no multisampling and requests 20 fps.
+Standard uses 2 threads, 2x multisampling and requests 30 fps.
+Pro uses 3 threads, 4x multisampling and requests 60 fps. Actual camera speed depends on the device,
+driver, lighting and processing load. A 30 fps camera still supplies 30 fps.
+Only run one edition at a time. Exit from the tray before switching.
+
+EVERYDAY CONTROLS
+
+F1                         Show or hide the conversation
+Ctrl+Shift+B               Speak a question
+Ctrl+B                     Dictate into the composer
+Escape                     Release the camera and hide in the tray
+Tray icon                  Return to the full-screen view
+Tray menu > Exit           Close JARVIS and release the microphone
+Double clap                Hide or return when wake listening is active
+
+Try "Jarvis, set a timer for five minutes", "Jarvis, how much time is left",
+"Jarvis, cancel my timer", "Jarvis, open Calculator", "Jarvis, open Notepad"
+or "Jarvis, reset the reactor". Timers end if you exit the app.
+
+GESTURES    /    EXPERIMENTAL
+
+After verification, drag a fist to rotate. Pinch and drag to scroll a panel.
+Spread two pinches to zoom. A snap with matching sound toggles the conversation.
+Say "Jarvis, track my hand" and wait for "Tracking active". The preview hides.
+The camera stays active for up to two minutes. Point with one index finger
+to move the Windows cursor. Briefly touch the index finger and thumb, then
+release to click. Hold for a quarter second and move vertically to scroll.
+Say "Jarvis, show camera" or click the tray icon to leave mouse mode.
+Double clap to release the camera. Test over empty space. Clicks can be missed
+or unintended. Keep other people out of view. Face matching runs once per
+camera opening and is not a security or identity guarantee.
+
+OPTIONAL GENERAL CHAT
+
+Built-in commands work offline immediately. A general-purpose language model
+is separate. To use one, install LM Studio separately and load a local chat
+model that fits your hardware. Start its local server on 127.0.0.1 port 1234.
+With JARVIS closed, replace off with on in Data\chat.txt and restart.
+Use a dedicated local server with a single model. The first listed model
+receives your question and recent chat context. The app expects the local
+OpenAI-compatible models and chat completions endpoints without authentication.
+Keep the server local. Change chat.txt back to off to disable this connection.
+Reply caps are 128, 320 and 640 tokens in Lite, Standard and Pro respectively.
+
+PRIVACY AND LIMITS
+
+Rust handles audio, speech commands, hand tracking, controls and rendering.
+Windows provides local speech and face inference. The bundled native MediaPipe
+library provides hand and face landmarks. The private development environment,
+Hermes automation, full desktop agent, browser, personal voices, chat archives,
+saved face and credentials are excluded. There is no general shell execution.
+Only the two named Windows apps have direct launch commands.
+
+Wake listening starts with JARVIS. Toggle it in the tray menu. Hiding the
+window keeps the assistant running. Exit fully to release the microphone.
+Audio and camera frames are processed locally. Explicit enrollment stores an
+encrypted face crop under %LOCALAPPDATA%\JARVIS Desktop Beta\Hands\owner.dpapi.
+All three editions share that Windows user's beta profile. State, aggregate
+tracking counters and service errors stay in the beta folder. The conversation
+is kept in memory for the session. Your optional model server has its own rules.
+To re-enroll, exit and remove only owner.dpapi. To uninstall, exit JARVIS and use Windows Installed apps. Remove the beta profile separately to erase local data.
+
+IF SOMETHING DOESN'T WORK
+
+Run System Check.exe from Start. It checks files, model loading
+and English speech recognition using synthetic inputs. It does not record you.
+For a missing DLL, check the Microsoft Visual C++ x64 runtime and GPU driver.
+For silence, check the Windows default input/output and desktop app microphone
+permission. If speech fails, use F1 to type commands.
+For a different webcam, exit and change Data\camera.txt from 0 to 1. Close
+other apps using the camera. If video stutters, try Lite.
+These builds are unsigned. Verify the installer against SHA256SUMS.txt before use.
+Do not disable Windows security. For issues include your edition, Windows
+version and steps to reproduce. Never attach your profile or face reference.
+
+ONLINE UPDATES
+
+With the update option enabled, JARVIS checks its configured GitHub release
+channel at startup. It downloads the newer installer for your edition and
+checks its SHA-256. Right-click the tray icon and choose Install downloaded
+update when available. Run through Setup to finish. If there is no configured
+channel, Setup and JARVIS still work locally.
+
