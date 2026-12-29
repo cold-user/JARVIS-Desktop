@@ -157,7 +157,7 @@ fn audio_loop(
     epoch: Arc<AtomicU64>,
 ) -> crate::speech::Result<()> {
     let _com = Apartment::init()?;
-    let voice = Voice::new().ok();
+    let voice = Voice::new(core.clone()).ok();
     let decoder = Decoder::new().ok();
     if decoder.is_none() {
         core.emit(
@@ -292,7 +292,7 @@ fn audio_loop(
             if decoder.is_none() {
                 continue;
             }
-            let threshold = (noise * 2.0).max(0.0035);
+            let threshold = (noise * 1.8).max(0.0025);
             if level < threshold && take.pending.is_empty() {
                 noise = 0.97 * noise + 0.03 * level.min(0.012);
             }
@@ -325,7 +325,16 @@ fn audio_loop(
                 for x in &mut input.pending {
                     *x = (*x as f32 * gain) as i16;
                 }
-                match engine.decode(&input.pending, input.manual == Some(true)) {
+                let can_follow_up = Instant::now() <= listen;
+                let decoded = if input.manual.is_none() && !can_follow_up {
+                    match engine.decode(&input.pending, true) {
+                        Ok(phrase) if wake_text(&phrase).is_some() => Ok(phrase),
+                        _ => engine.decode(&input.pending, false),
+                    }
+                } else {
+                    engine.decode(&input.pending, false)
+                };
+                match decoded {
                     Ok(s) => words = s,
                     Err(_) => core.emit(
                         "notice",

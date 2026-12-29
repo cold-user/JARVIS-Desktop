@@ -173,7 +173,7 @@ impl Decoder {
         }
         Ok((words.join(" "), done))
     }
-    pub fn decode(&self, samples: &[i16], dictate: bool) -> Result<String> {
+    pub fn decode(&self, samples: &[i16], commands_only: bool) -> Result<String> {
         let (mem, stream) = memory()?;
         unsafe {
             self.rec.SetRecoState(SPRST_INACTIVE_WITH_PURGE)?;
@@ -189,9 +189,19 @@ impl Decoder {
                 .ok()?;
             mem.Seek(0, STREAM_SEEK_SET, None)?;
             self.rec.SetInput(&stream, true)?;
-            self.commands
-                .SetRuleIdState(2, if dictate { SPRS_INACTIVE } else { SPRS_ACTIVE })?;
-            self.dictation.SetDictationState(SPRS_ACTIVE)?;
+            self.commands.SetRuleIdState(
+                2,
+                if commands_only {
+                    SPRS_ACTIVE
+                } else {
+                    SPRS_INACTIVE
+                },
+            )?;
+            self.dictation.SetDictationState(if commands_only {
+                SPRS_INACTIVE
+            } else {
+                SPRS_ACTIVE
+            })?;
             self.rec.SetRecoState(SPRST_ACTIVE)?;
         }
         let deadline = Instant::now() + Duration::from_secs(8);
@@ -216,7 +226,7 @@ pub fn probe() -> Result<String> {
     for text in ["Hey Jarvis what time is it", "Jarvis track my hand"] {
         let voice = Voice::new()?;
         let samples = voice.synthesize(text)?;
-        let result = decoder.decode(&samples, false)?;
+        let result = decoder.decode(&samples, true)?;
         heard.push(result);
     }
     Ok(heard.join(" / "))

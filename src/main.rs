@@ -90,6 +90,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("JARVIS {} {}", edition(), env!("CARGO_PKG_VERSION"));
         neural_voice::probe(&folder().join("Voice"))?;
         println!("Offline Kokoro voice OK");
+        if !local_ai::own() {
+            local_ai::probe(&folder().join("AI"))?;
+            println!("Bundled Qwen3 local generation OK");
+        }
         let words = speech::probe()?;
         println!("Offline speech: {words}");
         if !words.to_lowercase().contains("track my hand")

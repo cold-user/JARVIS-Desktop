@@ -285,7 +285,7 @@ pub struct Voice {
     playing: Arc<AtomicBool>,
 }
 impl Voice {
-    pub fn new() -> Result<Self> {
+    pub fn new(core: crate::assistant::Assistant) -> Result<Self> {
         let root = crate::folder().join("Voice");
         if !root.join("model.onnx").is_file() {
             return Err("Bundled voice missing".into());
@@ -302,17 +302,32 @@ impl Voice {
                     if worker_serial.load(Ordering::Acquire) != id {
                         continue;
                     }
-                    if engine.is_none() {
-                        engine = Engine::new(&root).ok();
-                    }
-                    if let Some(engine) = &engine {
-                        if let Ok((pcm, rate)) = engine.render(&text) {
-                            if worker_serial.load(Ordering::Acquire) == id {
-                                let _ = play(pcm, rate, &worker_serial, id);
+                    let result = (|| -> Result<()> {
+                        if engine.is_none() {
+                            engine = Some(Engine::new(&root)?);
+                        }
+                        let (pcm, rate) = engine.as_ref().unwrap().render(&text)?;
+                        if worker_serial.load(Ordering::Acquire) == id {
+                            // 48 kHz is accepted by more virtual Windows audio endpoints.
+                            if rate == 24000 {
+                                let upsampled = pcm
+                                    .iter()
+                                    .zip(pcm.iter().skip(1).chain(pcm.last()))
+                                    .flat_map(|(&a, &b)| {
+                                        [a, ((i32::from(a) + i32::from(b)) / 2) as i16]
+                                    })
+                                    .collect();
+                                play(upsampled, 48000, &worker_serial, id)?;
+                            } else {
+                                play(pcm, rate, &worker_serial, id)?;
                             }
                         }
-                    }
+                        Ok(())
+                    })();
                     if worker_serial.load(Ordering::Acquire) == id {
+                        if let Err(error) = result {
+                            core.emit("notice", format!("JARVIS audio failed. {error}"));
+                        }
                         worker_playing.store(false, Ordering::Release)
                     }
                 }

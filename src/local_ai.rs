@@ -142,3 +142,18 @@ fn packaged_answer() {
     assert!(answer.contains("Paris") && !answer.contains("<think>"));
     assert!(run(Path::new(&root), "cancel", &[], &AtomicU64::new(1), 0).is_none());
 }
+
+pub fn probe(root: &Path) -> crate::speech::Result<()> {
+    let answer = run(
+        root,
+        "What is the capital of France?",
+        &[],
+        &AtomicU64::new(0),
+        0,
+    )
+    .ok_or("Bundled Qwen3 did not generate a reply")?;
+    if !answer.to_lowercase().contains("paris") {
+        return Err("Bundled Qwen3 returned an unexpected diagnostic answer".into());
+    }
+    Ok(())
+}
